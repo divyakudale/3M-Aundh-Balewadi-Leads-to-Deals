@@ -165,7 +165,7 @@ export function useOwnerSixPmReport(params: {
       if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
         new Notification(`3M Aundh Balewadi — ${timeLabel} Owner Report Ready`, {
           body: 'Tap to send today’s leads, follow-ups, deals & team activity report on WhatsApp.',
-          icon: '/pwa-192x192.png',
+          icon: './pwa-192x192.png',
         });
       }
 

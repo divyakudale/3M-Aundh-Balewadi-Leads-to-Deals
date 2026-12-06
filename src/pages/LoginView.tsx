@@ -59,7 +59,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onOpenPublicForm }) => {
       {/* Visual Studio Panel */}
       <div className="relative lg:col-span-7 min-h-[220px] lg:min-h-screen bg-slate-900 overflow-hidden flex items-end p-6 lg:p-12">
         <img
-          src="/src/assets/images/studio_detailing_bay_1796549793429.jpg"
+          src="./src/assets/images/studio_detailing_bay_1796549793429.jpg"
           alt="3M Car Care Studio detailing bay in Aundh Balewadi"
           referrerPolicy="no-referrer"
           className="absolute inset-0 w-full h-full object-cover"

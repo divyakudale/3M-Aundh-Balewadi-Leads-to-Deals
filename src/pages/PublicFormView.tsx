@@ -140,7 +140,7 @@ export const PublicFormView: React.FC<PublicFormViewProps> = ({ onBackToLogin })
         <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
           <div className="h-36 relative">
             <img
-              src="/src/assets/images/studio_detailing_bay_1796549793429.jpg"
+              src="./src/assets/images/studio_detailing_bay_1796549793429.jpg"
               alt="3M Car Care Studio · Aundh Balewadi"
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover"

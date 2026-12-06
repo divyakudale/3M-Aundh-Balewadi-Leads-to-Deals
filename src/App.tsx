@@ -291,7 +291,7 @@ export default function App() {
 
   const [publicMode, setPublicMode] = useState<boolean>(() => {
     const params = new URLSearchParams(window.location.search);
-    return params.get('public') === '1' || window.location.pathname === '/form';
+    return params.get('public') === '1' || window.location.pathname.endsWith('/form');
   });
 
   useEffect(() => {
@@ -306,7 +306,10 @@ export default function App() {
           onBackToLogin={() => {
             const url = new URL(window.location.href);
             url.searchParams.delete('public');
-            window.history.replaceState({}, '', url.pathname === '/form' ? '/' : url.toString());
+            if (url.pathname.endsWith('/form')) {
+              url.pathname = url.pathname.slice(0, -'/form'.length) || '/';
+            }
+            window.history.replaceState({}, '', url.toString());
             setPublicMode(false);
           }}
         />

@@ -34,7 +34,7 @@ interface QuotationsPageProps {
 }
 
 const QUOTATION_MAKER_URL = 'https://divyakudale.github.io/Quotation-Maker/';
-const PRICE_LIST_PDF_URL = '/assets/aistudio/Price_List_AB_a220a2dd.pdf';
+const PRICE_LIST_PDF_URL = `${import.meta.env.BASE_URL}assets/aistudio/Price_List_AB_a220a2dd.pdf`;
 
 export const QuotationsPage: React.FC<QuotationsPageProps> = ({
   preselectedLeadId,

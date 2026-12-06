@@ -444,7 +444,7 @@ export const DEFAULT_SETTINGS: AllStudioSettings = {
       id: 'media_pricelist_pdf',
       title: 'Aundh Balewadi Price List (PDF)',
       type: 'pricelist',
-      url: '/assets/aistudio/Price_List_AB_a220a2dd.pdf',
+      url: './assets/aistudio/Price_List_AB_a220a2dd.pdf',
     },
     {
       id: 'media_quotation_maker',

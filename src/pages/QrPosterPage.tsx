@@ -12,7 +12,10 @@ export const QrPosterPage: React.FC<QrPosterPageProps> = ({ onPreviewPublicForm 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [copied, setCopied] = useState(false);
 
-  const publicUrl = `${window.location.origin}/?public=1`;
+  const basePath = window.location.pathname.endsWith('/')
+    ? window.location.pathname
+    : `${window.location.pathname}/`;
+  const publicUrl = `${window.location.origin}${basePath}?public=1`;
 
   useEffect(() => {
     if (!canvasRef.current) return;

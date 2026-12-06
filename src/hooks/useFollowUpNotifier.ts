@@ -27,7 +27,7 @@ export function useFollowUpNotifier(leads: Lead[], enabled: boolean) {
         if (overdue > 0 || dueToday > 0) {
           new Notification('3M Aundh Balewadi — Daily Summary', {
             body: `${dueToday} follow-ups today, ${overdue} overdue.`,
-            icon: '/pwa-192x192.png',
+            icon: './pwa-192x192.png',
           });
         }
         localStorage.setItem(summaryKey, '1');
@@ -42,7 +42,7 @@ export function useFollowUpNotifier(leads: Lead[], enabled: boolean) {
             notifiedIds.current.add(key);
             new Notification(`Follow-up due: ${lead.name}`, {
               body: `${lead.service} · ${lead.phone}`,
-              icon: '/pwa-192x192.png',
+              icon: './pwa-192x192.png',
             });
           }
         }

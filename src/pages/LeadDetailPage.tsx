@@ -282,8 +282,8 @@ export const LeadDetailPage: React.FC<LeadDetailPageProps> = ({
 
   const resolveMediaUrl = (rawUrl: string) => {
     if (!rawUrl) return '';
-    if (rawUrl.startsWith('/')) {
-      return `${window.location.origin}${rawUrl}`;
+    if (rawUrl.startsWith('/') || rawUrl.startsWith('./')) {
+      return new URL(rawUrl.replace(/^\//, './'), window.location.href).toString();
     }
     return rawUrl;
   };

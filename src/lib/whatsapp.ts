@@ -14,8 +14,8 @@ export interface TemplateVars {
 export function fillTemplate(template: string, vars: TemplateVars): string {
   let safeLink = '';
   if (vars.link) {
-    if (vars.link.startsWith('/') && typeof window !== 'undefined') {
-      safeLink = `${window.location.origin}${vars.link}`;
+    if ((vars.link.startsWith('/') || vars.link.startsWith('./')) && typeof window !== 'undefined') {
+      safeLink = new URL(vars.link.replace(/^\//, './'), window.location.href).toString();
     } else {
       safeLink = sanitizeHttpUrl(vars.link) || vars.link;
     }
