@@ -1,0 +1,105 @@
+/**
+ * Security Rule Verification Harness (Dirty Dozen Payloads)
+ * Reference specification for @firebase/rules-unit-testing against firestore.rules.
+ */
+export const DIRTY_DOZEN_PAYLOADS = [
+  {
+    name: '1. Unauthenticated Lead Read',
+    operation: 'list',
+    path: 'leads',
+    auth: null,
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '2. Public Form Read Leak',
+    operation: 'list',
+    path: 'publicLeads',
+    auth: null,
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '3. Public Form Status Tampering',
+    operation: 'create',
+    path: 'publicLeads/test1',
+    auth: null,
+    payload: {
+      name: 'Test Lead',
+      phone: '9876543210',
+      service: 'PPF',
+      status: 'Converted',
+    },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '4. Public Form Shadow Field Injection',
+    operation: 'create',
+    path: 'publicLeads/test2',
+    auth: null,
+    payload: {
+      name: 'Test Lead',
+      phone: '9876543210',
+      service: 'PPF',
+      status: 'Needs review',
+      isAdmin: true,
+    },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '5. Cross-Staff Lead Snooping',
+    operation: 'get',
+    path: 'leads/staffBLead',
+    auth: { uid: 'staffA' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '6. Cross-Staff Unfiltered List',
+    operation: 'list',
+    path: 'leads',
+    auth: { uid: 'staffA' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '7. Privilege Escalation Self-Role Promotion',
+    operation: 'update',
+    path: 'users/staffA',
+    auth: { uid: 'staffA' },
+    payload: { role: 'owner' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '8. Inactive Staff Write',
+    operation: 'create',
+    path: 'leads/newLead',
+    auth: { uid: 'inactiveStaff' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '9. Spoofed Creator UID',
+    operation: 'create',
+    path: 'leads/spoofLead',
+    auth: { uid: 'staffA' },
+    payload: { createdBy: 'ownerUid' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '10. ID Poisoning (>128 chars)',
+    operation: 'create',
+    path: `leads/${'a'.repeat(200)}`,
+    auth: { uid: 'ownerUid' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '11. Phone Directory Scraping by Staff',
+    operation: 'list',
+    path: 'phones',
+    auth: { uid: 'staffA' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '12. Immutable Audit Log Tampering',
+    operation: 'delete',
+    path: 'activity/act1',
+    auth: { uid: 'ownerUid' },
+    expected: 'PERMISSION_DENIED',
+  },
+];

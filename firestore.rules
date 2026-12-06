@@ -1,0 +1,811 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 4.1: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Global Hardened Primitives
+    // ---------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidPhone10(phone) {
+      return phone is string && phone.size() == 10 && phone.matches('^[0-9]{10}$');
+    }
+
+    function isBootstrapOwner() {
+      return isSignedIn()
+        && request.auth.token.email == 'divyakudale8@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function userDocExists() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isActiveUser() {
+      return isSignedIn() && (
+        isBootstrapOwner() ||
+        (userDocExists() && userDoc().active == true)
+      );
+    }
+
+    function isOwner() {
+      return isSignedIn() && (
+        isBootstrapOwner() ||
+        (userDocExists() && userDoc().active == true && userDoc().role == 'owner')
+      );
+    }
+
+    function isManager() {
+      return isActiveUser() && userDocExists() && userDoc().role == 'manager';
+    }
+
+    function isOwnerOrManager() {
+      return isOwner() || isManager();
+    }
+
+    function isSelf(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // ---------------------------------------------------------
+    // Entity Validation Blueprints
+    // ---------------------------------------------------------
+    function isValidUser(data) {
+      return data.keys().hasAll(['name', 'email', 'role', 'active', 'language', 'createdAt'])
+        && data.keys().hasOnly(['name', 'email', 'role', 'active', 'language', 'createdAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 150
+        && data.role in ['owner', 'manager', 'staff']
+        && data.active is bool
+        && data.language in ['en', 'hi', 'mr']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidEmailKey(emailKey) {
+      return emailKey is string && emailKey.size() >= 3 && emailKey.size() <= 150 && emailKey.matches('^[^/\\s]+@[^/\\s]+\\.[^/\\s]+$');
+    }
+
+    function isValidStaffInvite(data) {
+      return data.keys().hasAll(['name', 'email', 'role', 'active', 'invitedBy', 'createdAt'])
+        && data.keys().hasOnly(['name', 'email', 'role', 'active', 'invitedBy', 'createdAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 150
+        && data.role in ['owner', 'manager', 'staff']
+        && data.active is bool
+        && isValidId(data.invitedBy)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidTeamMember(data) {
+      return data.keys().hasAll(['name', 'role', 'active'])
+        && data.keys().hasOnly(['name', 'role', 'active'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.role in ['owner', 'manager', 'staff']
+        && data.active is bool;
+    }
+
+    function isValidLead(data) {
+      return data.keys().hasAll([
+          'name', 'phone', 'service', 'source', 'stage', 'priority',
+          'priorityMode', 'score', 'assignedTo', 'createdBy',
+          'createdAt', 'updatedAt', 'rescheduleCount', 'deleted'
+        ])
+        && data.keys().hasOnly([
+          'name', 'phone', 'whatsapp', 'car', 'service', 'packageId', 'budget',
+          'discountGiven', 'source', 'stage', 'priority', 'priorityMode', 'score', 'tags',
+          'assignedTo', 'attendedBy', 'createdBy', 'createdAt', 'updatedAt',
+          'nextFollowUp', 'followUpTime', 'followUpStatus', 'followUps',
+          'bestTimeToCall', 'rescheduleCount',
+          'lostReason', 'referredBy', 'customerId', 'deleted', 'notes'
+        ])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && isValidPhone10(data.phone)
+        && (!('whatsapp' in data) || isValidPhone10(data.whatsapp))
+        && (!('car' in data) || (
+          data.car is map
+          && data.car.keys().hasOnly(['make', 'model', 'segment'])
+          && (!('make' in data.car) || (data.car.make is string && data.car.make.size() <= 60))
+          && (!('model' in data.car) || (data.car.model is string && data.car.model.size() <= 60))
+          && (!('segment' in data.car) || (data.car.segment in ['small', 'medium', 'large', 'xlarge', 'hatchback', 'sedan', 'suv', 'luxury']))
+        ))
+        && data['service'] is string && data['service'].size() >= 1 && data['service'].size() <= 250
+        && (!('packageId' in data) || (data.packageId is string && data.packageId.size() <= 128))
+        && (!('budget' in data) || (data.budget is number && data.budget >= 0 && data.budget <= 100000000))
+        && (!('discountGiven' in data) || (data.discountGiven is string && data.discountGiven.size() <= 60))
+        && data.source is string && data.source.size() >= 1 && data.source.size() <= 60
+        && data.stage is string && data.stage.size() >= 1 && data.stage.size() <= 60
+        && data.priority in ['Hot', 'Warm', 'Cold']
+        && data.priorityMode in ['manual', 'auto']
+        && data.score is number && data.score >= -100 && data.score <= 500
+        && (!('tags' in data) || (
+          data.tags is list && data.tags.size() <= 15 &&
+          (data.tags.size() == 0 || (data.tags[0] is string && data.tags[0].size() <= 40))
+        ))
+        && isValidId(data.assignedTo)
+        && (!('attendedBy' in data) || (data.attendedBy is string && data.attendedBy.size() <= 80))
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (!('nextFollowUp' in data) || (data.nextFollowUp is string && data.nextFollowUp.size() <= 30))
+        && (!('followUpTime' in data) || (data.followUpTime is string && data.followUpTime.size() <= 20))
+        && (!('followUpStatus' in data) || (data.followUpStatus in ['Pending', 'Done']))
+        && (!('followUps' in data) || (
+          data.followUps is list && data.followUps.size() <= 15 &&
+          (data.followUps.size() == 0 || data.followUps[0] is map)
+        ))
+        && (!('bestTimeToCall' in data) || (data.bestTimeToCall is string && data.bestTimeToCall.size() <= 80))
+        && data.rescheduleCount is number && data.rescheduleCount >= 0 && data.rescheduleCount <= 1000
+        && (!('lostReason' in data) || (data.lostReason is string && data.lostReason.size() <= 120))
+        && (!('referredBy' in data) || (data.referredBy is string && data.referredBy.size() <= 128))
+        && (!('customerId' in data) || (data.customerId is string && data.customerId.size() <= 128))
+        && data.deleted is bool
+        && (!('notes' in data) || (
+          data.notes is list && data.notes.size() <= 100 &&
+          (data.notes.size() == 0 || data.notes[0] is map)
+        ));
+    }
+
+    function isValidLeadCall(data) {
+      return data.keys().hasAll(['at', 'by', 'byName', 'outcome', 'createdAt'])
+        && data.keys().hasOnly(['at', 'by', 'byName', 'outcome', 'note', 'createdAt'])
+        && data.at is string && data.at.size() >= 1 && data.at.size() <= 40
+        && isValidId(data.by)
+        && data.byName is string && data.byName.size() >= 1 && data.byName.size() <= 100
+        && data.outcome in ['Answered', 'Not reachable', 'Busy']
+        && (!('note' in data) || (data.note is string && data.note.size() <= 500))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidLeadHistory(data) {
+      return data.keys().hasAll(['at', 'by', 'byName', 'type', 'from', 'to', 'createdAt'])
+        && data.keys().hasOnly(['at', 'by', 'byName', 'type', 'from', 'to', 'createdAt'])
+        && data.at is string && data.at.size() >= 1 && data.at.size() <= 40
+        && isValidId(data.by)
+        && data.byName is string && data.byName.size() >= 1 && data.byName.size() <= 100
+        && data.type in ['stage', 'field', 'assign', 'merge', 'created']
+        && data.from is string && data.from.size() <= 200
+        && data.to is string && data.to.size() <= 200
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPhoneIndex(data) {
+      return data.keys().hasAll(['leadId', 'name', 'createdAt'])
+        && data.keys().hasOnly(['leadId', 'name', 'createdAt'])
+        && isValidId(data.leadId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPublicLead(data) {
+      return data.keys().hasAll(['name', 'phone', 'service', 'status', 'createdAt'])
+        && data.keys().hasOnly(['name', 'phone', 'car', 'service', 'message', 'language', 'status', 'createdAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && isValidPhone10(data.phone)
+        && (!('car' in data) || (data.car is string && data.car.size() <= 120))
+        && data['service'] is string && data['service'].size() >= 1 && data['service'].size() <= 200
+        && (!('message' in data) || (data.message is string && data.message.size() <= 500))
+        && (!('language' in data) || (data.language in ['en', 'hi', 'mr']))
+        && data.status in ['Needs review', 'Converted', 'Dismissed']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAppointment(data) {
+      return data.keys().hasAll([
+          'leadId', 'date', 'slotStart', 'slotEnd', 'bay', 'service',
+          'status', 'jobStatus', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'leadId', 'customerId', 'leadName', 'leadPhone', 'date', 'slotStart',
+          'slotEnd', 'bay', 'service', 'carNotes', 'status', 'jobStatus',
+          'estimatedDelivery', 'checklist', 'photos', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.leadId)
+        && (!('customerId' in data) || (data.customerId is string && data.customerId.size() <= 128))
+        && (!('leadName' in data) || (data.leadName is string && data.leadName.size() <= 120))
+        && (!('leadPhone' in data) || (data.leadPhone is string && data.leadPhone.size() <= 15))
+        && data.date is string && data.date.size() >= 8 && data.date.size() <= 20
+        && data.slotStart is string && data.slotStart.size() >= 4 && data.slotStart.size() <= 10
+        && data.slotEnd is string && data.slotEnd.size() >= 4 && data.slotEnd.size() <= 10
+        && data.bay is number && data.bay >= 1 && data.bay <= 20
+        && data['service'] is string && data['service'].size() >= 1 && data['service'].size() <= 120
+        && (!('carNotes' in data) || (data.carNotes is string && data.carNotes.size() <= 400))
+        && data.status in ['Scheduled', 'Completed', 'Cancelled', 'No-show']
+        && data.jobStatus in ['Not started', 'In progress', 'Ready', 'Delivered']
+        && (!('estimatedDelivery' in data) || (data.estimatedDelivery is string && data.estimatedDelivery.size() <= 30))
+        && (!('checklist' in data) || data.checklist is map)
+        && (!('photos' in data) || (
+          data.photos is list && data.photos.size() <= 8 &&
+          (data.photos.size() == 0 || (data.photos[0] is string && data.photos[0].size() <= 2000))
+        ))
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSlotBooking(data) {
+      return data.keys().hasAll(['date', 'slotStart', 'bay', 'appointmentId', 'createdBy'])
+        && data.keys().hasOnly(['date', 'slotStart', 'bay', 'appointmentId', 'createdBy'])
+        && data.date is string && data.date.size() >= 8 && data.date.size() <= 20
+        && data.slotStart is string && data.slotStart.size() >= 4 && data.slotStart.size() <= 10
+        && data.bay is number && data.bay >= 1 && data.bay <= 20
+        && isValidId(data.appointmentId)
+        && isValidId(data.createdBy);
+    }
+
+    function isValidQuotation(data) {
+      return data.keys().hasAll([
+          'leadId', 'number', 'version', 'items', 'subtotal', 'total',
+          'validTill', 'status', 'createdBy', 'createdAt', 'updatedAt', 'deleted'
+        ])
+        && data.keys().hasOnly([
+          'leadId', 'leadName', 'leadPhone', 'carLabel', 'number', 'version',
+          'parentId', 'items', 'packageId', 'subtotal', 'discount', 'total',
+          'validTill', 'status', 'sentAt', 'createdBy', 'createdAt', 'updatedAt', 'deleted'
+        ])
+        && isValidId(data.leadId)
+        && (!('leadName' in data) || (data.leadName is string && data.leadName.size() <= 120))
+        && (!('leadPhone' in data) || (data.leadPhone is string && data.leadPhone.size() <= 15))
+        && (!('carLabel' in data) || (data.carLabel is string && data.carLabel.size() <= 120))
+        && data.number is string && data.number.size() >= 1 && data.number.size() <= 40
+        && data.version is number && data.version >= 1 && data.version <= 100
+        && (!('parentId' in data) || (data.parentId is string && data.parentId.size() <= 128))
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 30 && data.items[0] is map
+        && (!('packageId' in data) || (data.packageId is string && data.packageId.size() <= 128))
+        && data.subtotal is number && data.subtotal >= 0 && data.subtotal <= 100000000
+        && (!('discount' in data) || (
+          data.discount is map
+          && data.discount.keys().hasOnly(['amount', 'reason', 'approvedBy'])
+        ))
+        && data.total is number && data.total >= 0 && data.total <= 100000000
+        && data.validTill is string && data.validTill.size() >= 8 && data.validTill.size() <= 30
+        && data.status in ['Draft', 'Sent', 'Accepted', 'Rejected', 'Expired']
+        && (!('sentAt' in data) || (data.sentAt is string && data.sentAt.size() <= 40))
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.deleted is bool;
+    }
+
+    function isValidPayment(data) {
+      return data.keys().hasAll(['leadId', 'amount', 'mode', 'type', 'at', 'receivedBy', 'createdAt'])
+        && data.keys().hasOnly(['leadId', 'quotationId', 'appointmentId', 'amount', 'mode', 'type', 'at', 'receivedBy', 'receivedByName', 'note', 'createdAt'])
+        && isValidId(data.leadId)
+        && (!('quotationId' in data) || (data.quotationId is string && data.quotationId.size() <= 128))
+        && (!('appointmentId' in data) || (data.appointmentId is string && data.appointmentId.size() <= 128))
+        && data.amount is number && data.amount > 0 && data.amount <= 100000000
+        && data.mode in ['cash', 'upi', 'card', 'bank']
+        && data.type in ['advance', 'balance']
+        && data.at is string && data.at.size() >= 1 && data.at.size() <= 40
+        && isValidId(data.receivedBy)
+        && (!('receivedByName' in data) || (data.receivedByName is string && data.receivedByName.size() <= 100))
+        && (!('note' in data) || (data.note is string && data.note.size() <= 300))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCustomer(data) {
+      return data.keys().hasAll(['name', 'phone', 'cars', 'totalSpent', 'createdAt', 'updatedAt', 'deleted'])
+        && data.keys().hasOnly(['name', 'phone', 'birthday', 'cars', 'createdFromLeadId', 'referredBy', 'totalSpent', 'createdAt', 'updatedAt', 'deleted'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && isValidPhone10(data.phone)
+        && (!('birthday' in data) || (data.birthday is string && data.birthday.size() <= 20))
+        && data.cars is list && data.cars.size() <= 20 && (data.cars.size() == 0 || data.cars[0] is map)
+        && (!('createdFromLeadId' in data) || (data.createdFromLeadId is string && data.createdFromLeadId.size() <= 128))
+        && (!('referredBy' in data) || (data.referredBy is string && data.referredBy.size() <= 128))
+        && data.totalSpent is number && data.totalSpent >= 0 && data.totalSpent <= 1000000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.deleted is bool;
+    }
+
+    function isValidCustomerService(data) {
+      return data.keys().hasAll(['date', 'service', 'car', 'amount', 'reminderSent', 'createdAt'])
+        && data.keys().hasOnly(['date', 'service', 'car', 'amount', 'nextServiceDue', 'reminderSent', 'createdAt'])
+        && data.date is string && data.date.size() >= 8 && data.date.size() <= 30
+        && data['service'] is string && data['service'].size() >= 1 && data['service'].size() <= 120
+        && data.car is string && data.car.size() <= 120
+        && data.amount is number && data.amount >= 0 && data.amount <= 100000000
+        && (!('nextServiceDue' in data) || (data.nextServiceDue is string && data.nextServiceDue.size() <= 30))
+        && data.reminderSent is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidReferralName(data) {
+      return data.keys().hasAll(['name'])
+        && data.keys().hasOnly(['name'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120;
+    }
+
+    function isValidReferral(data) {
+      return data.keys().hasAll(['referrerCustomerId', 'referredLeadId', 'status', 'rewardGiven', 'createdBy', 'createdAt'])
+        && data.keys().hasOnly(['referrerCustomerId', 'referrerName', 'referredLeadId', 'referredName', 'status', 'rewardGiven', 'rewardNote', 'createdBy', 'createdAt'])
+        && isValidId(data.referrerCustomerId)
+        && (!('referrerName' in data) || (data.referrerName is string && data.referrerName.size() <= 120))
+        && isValidId(data.referredLeadId)
+        && (!('referredName' in data) || (data.referredName is string && data.referredName.size() <= 120))
+        && data.status in ['Pending', 'Won']
+        && data.rewardGiven is bool
+        && (!('rewardNote' in data) || (data.rewardNote is string && data.rewardNote.size() <= 300))
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidActivity(data) {
+      return data.keys().hasAll(['at', 'uid', 'userName', 'action', 'entity', 'entityId', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['at', 'uid', 'userName', 'action', 'entity', 'entityId', 'summary', 'createdAt'])
+        && data.at is string && data.at.size() >= 1 && data.at.size() <= 40
+        && isValidId(data.uid)
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 100
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 60
+        && data.entity is string && data.entity.size() >= 1 && data.entity.size() <= 40
+        && data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 300
+        && data.createdAt is timestamp;
+    }
+
+    function isValidTrash(data) {
+      return data.keys().hasAll(['entity', 'originalId', 'data', 'deletedAt', 'deletedBy', 'createdAt'])
+        && data.keys().hasOnly(['entity', 'originalId', 'data', 'deletedAt', 'deletedBy', 'deletedByName', 'createdAt'])
+        && data.entity in ['lead', 'quotation', 'customer']
+        && isValidId(data.originalId)
+        && data.data is map
+        && data.deletedAt is string && data.deletedAt.size() >= 1 && data.deletedAt.size() <= 40
+        && isValidId(data.deletedBy)
+        && (!('deletedByName' in data) || (data.deletedByName is string && data.deletedByName.size() <= 100))
+        && data.createdAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // Collection Rules
+    // ---------------------------------------------------------
+
+    // Startup connection test document (read-only ping)
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // Staff Invites (Owner manages; verified invitee can read only their own invite by email)
+    match /staffInvites/{inviteEmail} {
+      allow get: if isValidEmailKey(inviteEmail) && (
+        isOwner() ||
+        (isSignedIn() && request.auth.token.email_verified == true && request.auth.token.email.lower() == inviteEmail)
+      );
+      allow list: if isOwner();
+      allow create: if isValidEmailKey(inviteEmail)
+        && isOwner()
+        && isValidStaffInvite(incoming())
+        && incoming().email.lower() == inviteEmail
+        && incoming().invitedBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isValidEmailKey(inviteEmail)
+        && isOwner()
+        && isValidStaffInvite(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().invitedBy == existing().invitedBy;
+      allow delete: if isValidEmailKey(inviteEmail) && isOwner();
+    }
+
+    // Users (PII isolated: self, Manager, Owner only)
+    match /users/{userId} {
+      function hasValidStaffInvite() {
+        return isSignedIn()
+          && request.auth.token.email_verified == true
+          && exists(/databases/$(database)/documents/staffInvites/$(request.auth.token.email.lower()))
+          && get(/databases/$(database)/documents/staffInvites/$(request.auth.token.email.lower())).data.active == true;
+      }
+
+      function invitedData() {
+        return get(/databases/$(database)/documents/staffInvites/$(request.auth.token.email.lower())).data;
+      }
+
+      allow get: if isValidId(userId) && (isSelf(userId) || isOwnerOrManager());
+      allow list: if isOwnerOrManager();
+      allow create: if isValidId(userId)
+        && isValidUser(incoming())
+        && incoming().createdAt == request.time
+        && (
+          isOwner() ||
+          (isBootstrapOwner() && isSelf(userId) && incoming().role == 'owner' && incoming().active == true) ||
+          (hasValidStaffInvite() && isSelf(userId) && incoming().email.lower() == request.auth.token.email.lower() && incoming().role == invitedData().role && incoming().active == true)
+        );
+      allow update: if isValidId(userId)
+        && isValidUser(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().email == existing().email
+        && (
+          isOwner() ||
+          (isSelf(userId) && isActiveUser() && incoming().diff(existing()).affectedKeys().hasOnly(['language']))
+        );
+      allow delete: if isValidId(userId) && isOwner();
+    }
+
+    // Team Directory (non-PII names/roles for assignee pickers)
+    match /team/{userId} {
+      function hasValidStaffInviteForTeam() {
+        return isSignedIn()
+          && request.auth.token.email_verified == true
+          && exists(/databases/$(database)/documents/staffInvites/$(request.auth.token.email.lower()))
+          && get(/databases/$(database)/documents/staffInvites/$(request.auth.token.email.lower())).data.active == true;
+      }
+
+      function invitedTeamData() {
+        return get(/databases/$(database)/documents/staffInvites/$(request.auth.token.email.lower())).data;
+      }
+
+      allow get: if isValidId(userId) && isActiveUser();
+      allow list: if isActiveUser();
+      allow create, update: if isValidId(userId)
+        && isValidTeamMember(incoming())
+        && (
+          isOwner() ||
+          (isBootstrapOwner() && isSelf(userId) && incoming().role == 'owner' && incoming().active == true) ||
+          (hasValidStaffInviteForTeam() && isSelf(userId) && incoming().role == invitedTeamData().role && incoming().active == true)
+        );
+      allow delete: if isValidId(userId) && isOwner();
+    }
+
+    // Leads + Subcollections
+    match /leads/{leadId} {
+      function canAccessLead(leadData) {
+        return isOwnerOrManager()
+          || (isActiveUser() && (leadData.createdBy == request.auth.uid || leadData.assignedTo == request.auth.uid));
+      }
+
+      allow get: if isValidId(leadId) && canAccessLead(existing());
+      allow list: if isActiveUser() && (
+        isOwnerOrManager() ||
+        existing().createdBy == request.auth.uid ||
+        existing().assignedTo == request.auth.uid
+      );
+      allow create: if isValidId(leadId)
+        && isActiveUser()
+        && isValidLead(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().deleted == false
+        && (isOwnerOrManager() || incoming().assignedTo == request.auth.uid);
+      allow update: if isValidId(leadId)
+        && isValidLead(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isOwnerOrManager() ||
+          (
+            isActiveUser()
+            && (existing().createdBy == request.auth.uid || existing().assignedTo == request.auth.uid)
+            && incoming().deleted == existing().deleted
+            && incoming().assignedTo == existing().assignedTo
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'phone', 'whatsapp', 'car', 'service', 'packageId', 'budget',
+              'discountGiven', 'source', 'stage', 'priority', 'priorityMode', 'score', 'tags',
+              'attendedBy', 'nextFollowUp', 'followUpTime', 'followUpStatus', 'followUps',
+              'bestTimeToCall', 'rescheduleCount',
+              'lostReason', 'referredBy', 'customerId', 'notes', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(leadId) && isOwner();
+
+      match /calls/{callId} {
+        function parentLead() {
+          return get(/databases/$(database)/documents/leads/$(leadId)).data;
+        }
+        allow get, list: if isValidId(leadId) && isActiveUser() && (
+          isOwnerOrManager() || parentLead().createdBy == request.auth.uid || parentLead().assignedTo == request.auth.uid
+        );
+        allow create: if isValidId(leadId) && isValidId(callId)
+          && isActiveUser()
+          && isValidLeadCall(incoming())
+          && incoming().by == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/leads/$(leadId))
+          && (isOwnerOrManager() || parentLead().createdBy == request.auth.uid || parentLead().assignedTo == request.auth.uid);
+        allow delete: if isValidId(leadId) && isValidId(callId) && isOwner();
+      }
+
+      match /history/{historyId} {
+        function parentLead() {
+          return get(/databases/$(database)/documents/leads/$(leadId)).data;
+        }
+        allow get, list: if isValidId(leadId) && isActiveUser() && (
+          isOwnerOrManager() || parentLead().createdBy == request.auth.uid || parentLead().assignedTo == request.auth.uid
+        );
+        allow create: if isValidId(leadId) && isValidId(historyId)
+          && isActiveUser()
+          && isValidLeadHistory(incoming())
+          && incoming().by == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/leads/$(leadId))
+          && (isOwnerOrManager() || parentLead().createdBy == request.auth.uid || parentLead().assignedTo == request.auth.uid);
+        allow delete: if isValidId(leadId) && isValidId(historyId) && isOwner();
+      }
+    }
+
+    // Phones Duplicate Lookup Index (get only for staff, no list scraping)
+    match /phones/{phone10} {
+      allow get: if isValidPhone10(phone10) && isActiveUser();
+      allow list: if isOwnerOrManager();
+      allow create: if isValidPhone10(phone10)
+        && isActiveUser()
+        && isValidPhoneIndex(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isValidPhone10(phone10)
+        && isOwnerOrManager()
+        && isValidPhoneIndex(incoming())
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidPhone10(phone10) && isOwnerOrManager();
+    }
+
+    // Public Lead Form (create-only by public, never readable by public)
+    match /publicLeads/{leadId} {
+      allow get, list: if isOwnerOrManager();
+      allow create: if isValidId(leadId)
+        && isValidPublicLead(incoming())
+        && incoming().status == 'Needs review'
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(leadId)
+        && isOwnerOrManager()
+        && isValidPublicLead(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isValidId(leadId) && isOwnerOrManager();
+    }
+
+    // Appointments
+    match /appointments/{appointmentId} {
+      allow get: if isValidId(appointmentId) && isActiveUser() && (
+        isOwnerOrManager() || existing().createdBy == request.auth.uid
+      );
+      allow list: if isActiveUser() && (
+        isOwnerOrManager() || existing().createdBy == request.auth.uid
+      );
+      allow create: if isValidId(appointmentId)
+        && isActiveUser()
+        && isValidAppointment(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/leads/$(incoming().leadId));
+      allow update: if isValidId(appointmentId)
+        && isValidAppointment(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isOwnerOrManager() ||
+          (
+            isActiveUser()
+            && existing().createdBy == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'jobStatus', 'estimatedDelivery', 'checklist', 'photos', 'carNotes', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(appointmentId) && isOwner();
+    }
+
+    // Non-PII Slot Locks (prevents double booking across bays)
+    match /slotBookings/{slotKey} {
+      allow get, list: if isActiveUser();
+      allow create: if isValidId(slotKey)
+        && isActiveUser()
+        && isValidSlotBooking(incoming())
+        && incoming().createdBy == request.auth.uid;
+      allow delete: if isValidId(slotKey) && (
+        isOwnerOrManager() || (isActiveUser() && existing().createdBy == request.auth.uid)
+      );
+    }
+
+    // Quotations
+    match /quotations/{quotationId} {
+      allow get: if isValidId(quotationId) && isActiveUser() && (
+        isOwnerOrManager() || existing().createdBy == request.auth.uid
+      );
+      allow list: if isActiveUser() && (
+        isOwnerOrManager() || existing().createdBy == request.auth.uid
+      );
+      allow create: if isValidId(quotationId)
+        && isActiveUser()
+        && isValidQuotation(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().deleted == false
+        && exists(/databases/$(database)/documents/leads/$(incoming().leadId));
+      allow update: if isValidId(quotationId)
+        && isValidQuotation(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isOwnerOrManager() ||
+          (
+            isActiveUser()
+            && existing().createdBy == request.auth.uid
+            && existing().status != 'Accepted'
+            && incoming().deleted == existing().deleted
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'items', 'packageId', 'subtotal', 'discount', 'total', 'validTill', 'status', 'sentAt', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(quotationId) && isOwner();
+    }
+
+    // Payments
+    match /payments/{paymentId} {
+      allow get: if isValidId(paymentId) && isActiveUser() && (
+        isOwnerOrManager() || existing().receivedBy == request.auth.uid
+      );
+      allow list: if isActiveUser() && (
+        isOwnerOrManager() || existing().receivedBy == request.auth.uid
+      );
+      allow create: if isValidId(paymentId)
+        && isActiveUser()
+        && isValidPayment(incoming())
+        && incoming().receivedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/leads/$(incoming().leadId));
+      allow update, delete: if isValidId(paymentId) && isOwner();
+    }
+
+    // Customers & Services Subcollection (PII restricted to Owner/Manager)
+    match /customers/{customerId} {
+      allow get, list: if isOwnerOrManager();
+      allow create: if isValidId(customerId)
+        && isOwnerOrManager()
+        && isValidCustomer(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().deleted == false;
+      allow update: if isValidId(customerId)
+        && isOwnerOrManager()
+        && isValidCustomer(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(customerId) && isOwner();
+
+      match /services/{serviceId} {
+        allow get, list: if isValidId(customerId) && isOwnerOrManager();
+        allow create: if isValidId(customerId) && isValidId(serviceId)
+          && isOwnerOrManager()
+          && isValidCustomerService(incoming())
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/customers/$(customerId));
+        allow update: if isValidId(customerId) && isValidId(serviceId)
+          && isOwnerOrManager()
+          && isValidCustomerService(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['reminderSent', 'nextServiceDue']);
+        allow delete: if isValidId(customerId) && isValidId(serviceId) && isOwner();
+      }
+    }
+
+    // Non-PII Referral Display Names
+    match /referralNames/{customerId} {
+      allow get, list: if isActiveUser();
+      allow create, update: if isValidId(customerId)
+        && isOwnerOrManager()
+        && isValidReferralName(incoming());
+      allow delete: if isValidId(customerId) && isOwner();
+    }
+
+    // Referrals
+    match /referrals/{referralId} {
+      allow get, list: if isOwnerOrManager();
+      allow create: if isValidId(referralId)
+        && isActiveUser()
+        && isValidReferral(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(referralId)
+        && isOwnerOrManager()
+        && isValidReferral(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'rewardGiven', 'rewardNote']);
+      allow delete: if isValidId(referralId) && isOwner();
+    }
+
+    // Studio Settings
+    match /settings/{settingKey} {
+      function isAllowedSettingKey(k) {
+        return k in ['stages', 'followupRules', 'services', 'packages', 'templates', 'media', 'targets', 'studio', 'scoreRules', 'bays', 'advisors'];
+      }
+      allow get, list: if isActiveUser();
+      allow create, update: if isAllowedSettingKey(settingKey)
+        && isOwner()
+        && incoming().keys().size() <= 30
+        && incoming().updatedAt == request.time;
+      allow delete: if isAllowedSettingKey(settingKey) && isOwner();
+    }
+
+    // Custom Services & Treatments added by active team members
+    match /customServices/{serviceId} {
+      function isValidCustomService(data) {
+        return data.keys().hasAll(['name', 'unit', 'prices', 'createdBy', 'createdAt'])
+          && data.keys().hasOnly(['name', 'category', 'unit', 'prices', 'createdBy', 'createdAt'])
+          && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+          && (!('category' in data) || (data.category is string && data.category.size() <= 60))
+          && data.unit in ['job', 'sqft', 'piece']
+          && data.prices is map
+          && isValidId(data.createdBy)
+          && data.createdAt is timestamp;
+      }
+      allow get, list: if isActiveUser();
+      allow create: if isValidId(serviceId)
+        && isActiveUser()
+        && isValidCustomService(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if isValidId(serviceId) && isOwner();
+    }
+
+    // Immutable Activity Audit Log
+    match /activity/{activityId} {
+      allow get, list: if isOwner();
+      allow create: if isValidId(activityId)
+        && isActiveUser()
+        && isValidActivity(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // Owner-Only Daily Report Configuration
+    match /ownerConfig/{configId} {
+      function isValidOwnerConfig(data) {
+        return data.keys().hasAll(['ownerWhatsapp', 'reportTime', 'autoSendAtSixPm', 'updatedAt'])
+          && data.keys().hasOnly(['ownerWhatsapp', 'reportTime', 'autoSendAtSixPm', 'lastSentDate', 'lastSentAt', 'updatedAt'])
+          && isValidPhone10(data.ownerWhatsapp)
+          && data.reportTime is string && data.reportTime.size() >= 4 && data.reportTime.size() <= 10
+          && data.autoSendAtSixPm is bool
+          && (!('lastSentDate' in data) || (data.lastSentDate is string && data.lastSentDate.size() <= 20))
+          && (!('lastSentAt' in data) || (data.lastSentAt is string && data.lastSentAt.size() <= 40))
+          && data.updatedAt is timestamp;
+      }
+      allow get, list: if isOwner();
+      allow create, update: if isValidId(configId)
+        && isOwner()
+        && isValidOwnerConfig(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(configId) && isOwner();
+    }
+
+    // Recycle Bin
+    match /trash/{trashId} {
+      allow get, list: if isOwner();
+      allow create: if isValidId(trashId)
+        && isOwnerOrManager()
+        && isValidTrash(incoming())
+        && incoming().deletedBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(trashId) && isOwner();
+    }
+  }
+}

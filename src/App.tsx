@@ -1,0 +1,330 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { addDoc, collection, deleteDoc, doc, serverTimestamp, updateDoc } from 'firebase/firestore';
+import { AddLeadModal } from './components/AddLeadModal';
+import { CallOutcomeModal } from './components/CallOutcomeModal';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { Shell, type NavTab } from './components/Shell';
+import { AuthProvider, useAuth } from './hooks/useAuth';
+import { CRMProvider, useCRMData } from './hooks/useCRMData';
+import { useFollowUpNotifier } from './hooks/useFollowUpNotifier';
+import { useOwnerSixPmReport } from './hooks/useOwnerSixPmReport';
+import { logActivity } from './lib/activity';
+import { db } from './lib/firebase';
+import {
+  canManageCustomers,
+  canManageUsersAndSettings,
+  canViewOwnerDashboard,
+  canViewReports,
+} from './lib/permissions';
+import { AppointmentsPage } from './pages/AppointmentsPage';
+import { CustomersPage } from './pages/CustomersPage';
+import { FollowUpsPage } from './pages/FollowUpsPage';
+import { LeadDetailPage } from './pages/LeadDetailPage';
+import { LeadsPage } from './pages/LeadsPage';
+import { LoginView } from './pages/LoginView';
+import { OwnerDashboardPage } from './pages/OwnerDashboardPage';
+import { PublicFormView } from './pages/PublicFormView';
+import { QrPosterPage } from './pages/QrPosterPage';
+import { QuotationsPage } from './pages/QuotationsPage';
+import { ReportsPage } from './pages/ReportsPage';
+import { SettingsPage } from './pages/SettingsPage';
+import type { PublicLead } from './types/crm';
+
+const CRMAppInner: React.FC<{
+  darkMode: boolean;
+  onToggleDarkMode: () => void;
+  onOpenPublicForm: () => void;
+}> = ({ darkMode, onToggleDarkMode, onOpenPublicForm }) => {
+  const { authReady, profile } = useAuth();
+  const {
+    leads,
+    appointments,
+    quotations,
+    payments,
+    activityLogs,
+    settings,
+    ownerReportConfig,
+    saveOwnerReportConfig,
+  } = useCRMData();
+
+  const [activeTab, setActiveTab] = useState<NavTab>('leads');
+  const ownerDefaultAppliedRef = useRef<string | null>(null);
+  const [selectedLeadId, setSelectedLeadId] = useState<string | null>(null);
+  const [showAddLead, setShowAddLead] = useState(false);
+  const [convertingPublicLead, setConvertingPublicLead] = useState<PublicLead | null>(null);
+  const [preselectLeadForAppt, setPreselectLeadForAppt] = useState<string | null>(null);
+  const [preselectLeadForQuote, setPreselectLeadForQuote] = useState<string | null>(null);
+
+  // Post-call popup when returning to app after tapping Call
+  const [pendingCallLeadId, setPendingCallLeadId] = useState<string | null>(null);
+  const [callOutcomeLeadId, setCallOutcomeLeadId] = useState<string | null>(null);
+
+  // Soft-delete Undo toast (8 seconds)
+  const [undoBanner, setUndoBanner] = useState<{ label: string; onUndo: () => void } | null>(null);
+
+  useFollowUpNotifier(leads, Boolean(profile?.active));
+
+  const isOwnerUser = Boolean(profile?.active && canViewOwnerDashboard(profile?.role));
+
+  useEffect(() => {
+    if (!profile?.uid) {
+      ownerDefaultAppliedRef.current = null;
+      return;
+    }
+    if (ownerDefaultAppliedRef.current !== profile.uid) {
+      ownerDefaultAppliedRef.current = profile.uid;
+      if (canViewOwnerDashboard(profile.role)) {
+        setActiveTab('owner-dashboard');
+      } else {
+        setActiveTab('leads');
+      }
+    }
+  }, [profile?.uid, profile?.role]);
+
+  const sixPmState = useOwnerSixPmReport({
+    enabled: isOwnerUser,
+    leads,
+    appointments,
+    quotations,
+    payments,
+    activityLogs,
+    settings,
+    ownerReportConfig,
+    saveOwnerReportConfig,
+  });
+
+  useEffect(() => {
+    const handleFocusReturn = () => {
+      if (pendingCallLeadId) {
+        setCallOutcomeLeadId(pendingCallLeadId);
+        setPendingCallLeadId(null);
+      }
+    };
+    window.addEventListener('focus', handleFocusReturn);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') handleFocusReturn();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('focus', handleFocusReturn);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [pendingCallLeadId]);
+
+  if (!authReady) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950">
+        <div className="text-sm font-medium text-slate-500">Loading 3M Aundh Balewadi...</div>
+      </div>
+    );
+  }
+
+  if (!profile) {
+    return <LoginView onOpenPublicForm={onOpenPublicForm} />;
+  }
+
+  const handleOpenLead = (leadId: string) => {
+    setSelectedLeadId(leadId);
+    setActiveTab('lead-detail');
+  };
+
+  const handleSoftDeleteLead = async (leadId: string) => {
+    const lead = leads.find((l) => l.id === leadId);
+    if (!lead) return;
+    const nowIso = new Date().toISOString();
+    await updateDoc(doc(db, 'leads', leadId), {
+      deleted: true,
+      updatedAt: serverTimestamp(),
+    });
+    const trashRef = await addDoc(collection(db, 'trash'), {
+      entity: 'lead',
+      originalId: leadId,
+      data: { name: lead.name, phone: lead.phone, service: lead.service },
+      deletedAt: nowIso,
+      deletedBy: profile.uid,
+      deletedByName: profile.name,
+      createdAt: serverTimestamp(),
+    });
+    await logActivity({
+      uid: profile.uid,
+      userName: profile.name,
+      action: 'soft_delete',
+      entity: 'lead',
+      entityId: leadId,
+      summary: `Moved lead ${lead.name} to recycle bin`,
+    });
+
+    setActiveTab('leads');
+    setSelectedLeadId(null);
+
+    const timer = window.setTimeout(() => setUndoBanner(null), 8000);
+    setUndoBanner({
+      label: `Deleted ${lead.name}`,
+      onUndo: () => {
+        window.clearTimeout(timer);
+        setUndoBanner(null);
+        void updateDoc(doc(db, 'leads', leadId), { deleted: false, updatedAt: serverTimestamp() });
+        void deleteDoc(doc(db, 'trash', trashRef.id)).catch(() => {});
+      },
+    });
+  };
+
+  const callLead = callOutcomeLeadId ? leads.find((l) => l.id === callOutcomeLeadId) : null;
+
+  return (
+    <Shell
+      activeTab={activeTab}
+      onSelectTab={(tab) => setActiveTab(tab)}
+      onOpenAddLead={() => {
+        setConvertingPublicLead(null);
+        setShowAddLead(true);
+      }}
+      darkMode={darkMode}
+      onToggleDarkMode={onToggleDarkMode}
+      undoBanner={undoBanner}
+      sixPmBanner={
+        isOwnerUser
+          ? {
+              visible: sixPmState.dueBannerVisible,
+              onSendWhatsApp: () => void sixPmState.triggerWhatsAppNow(),
+              onDismiss: sixPmState.dismissBanner,
+            }
+          : undefined
+      }
+    >
+      {activeTab === 'owner-dashboard' && isOwnerUser && (
+        <OwnerDashboardPage onOpenLead={handleOpenLead} sixPmState={sixPmState} />
+      )}
+
+      {activeTab === 'leads' && (
+        <LeadsPage
+          onOpenLead={handleOpenLead}
+          onNavigateFollowups={() => setActiveTab('followups')}
+          onNavigateAppointments={() => setActiveTab('appointments')}
+          onConvertPublicLead={(pl) => {
+            setConvertingPublicLead(pl);
+            setShowAddLead(true);
+          }}
+        />
+      )}
+
+      {activeTab === 'lead-detail' && selectedLeadId && (
+        <LeadDetailPage
+          leadId={selectedLeadId}
+          onBack={() => setActiveTab('leads')}
+          onStartCall={(id) => setPendingCallLeadId(id)}
+          onBookAppointment={(id) => {
+            setPreselectLeadForAppt(id);
+            setActiveTab('appointments');
+          }}
+          onCreateQuotation={(id) => {
+            setPreselectLeadForQuote(id);
+            setActiveTab('quotations');
+          }}
+          onSoftDeleteLead={(id) => void handleSoftDeleteLead(id)}
+        />
+      )}
+
+      {activeTab === 'followups' && (
+        <FollowUpsPage
+          onOpenLead={handleOpenLead}
+          onStartCall={(id) => setPendingCallLeadId(id)}
+          onNavigateAppointments={() => setActiveTab('appointments')}
+        />
+      )}
+
+      {activeTab === 'appointments' && (
+        <AppointmentsPage
+          preselectedLeadId={preselectLeadForAppt}
+          onClearPreselect={() => setPreselectLeadForAppt(null)}
+        />
+      )}
+
+      {activeTab === 'quotations' && (
+        <QuotationsPage
+          preselectedLeadId={preselectLeadForQuote}
+          onClearPreselect={() => setPreselectLeadForQuote(null)}
+        />
+      )}
+
+      {activeTab === 'customers' && canManageCustomers(profile.role) && <CustomersPage />}
+
+      {activeTab === 'reports' && canViewReports(profile.role) && <ReportsPage />}
+
+      {activeTab === 'qr' && <QrPosterPage onPreviewPublicForm={onOpenPublicForm} />}
+
+      {activeTab === 'settings' && canManageUsersAndSettings(profile.role) && <SettingsPage />}
+
+      {showAddLead && (
+        <AddLeadModal
+          convertingPublicLead={convertingPublicLead}
+          onClose={() => {
+            setShowAddLead(false);
+            setConvertingPublicLead(null);
+          }}
+          onCreated={(id) => {
+            setShowAddLead(false);
+            setConvertingPublicLead(null);
+            handleOpenLead(id);
+          }}
+          onOpenExisting={(id) => {
+            setShowAddLead(false);
+            setConvertingPublicLead(null);
+            handleOpenLead(id);
+          }}
+        />
+      )}
+
+      {callLead && (
+        <CallOutcomeModal lead={callLead} onClose={() => setCallOutcomeLeadId(null)} />
+      )}
+    </Shell>
+  );
+};
+
+export default function App() {
+  const [darkMode, setDarkMode] = useState<boolean>(() => {
+    const saved = localStorage.getItem('3m_crm_theme');
+    if (saved) return saved === 'dark';
+    return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
+  });
+
+  const [publicMode, setPublicMode] = useState<boolean>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('public') === '1' || window.location.pathname === '/form';
+  });
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', darkMode);
+    localStorage.setItem('3m_crm_theme', darkMode ? 'dark' : 'light');
+  }, [darkMode]);
+
+  if (publicMode) {
+    return (
+      <ErrorBoundary>
+        <PublicFormView
+          onBackToLogin={() => {
+            const url = new URL(window.location.href);
+            url.searchParams.delete('public');
+            window.history.replaceState({}, '', url.pathname === '/form' ? '/' : url.toString());
+            setPublicMode(false);
+          }}
+        />
+      </ErrorBoundary>
+    );
+  }
+
+  return (
+    <ErrorBoundary>
+      <AuthProvider>
+        <CRMProvider>
+          <CRMAppInner
+            darkMode={darkMode}
+            onToggleDarkMode={() => setDarkMode((d) => !d)}
+            onOpenPublicForm={() => setPublicMode(true)}
+          />
+        </CRMProvider>
+      </AuthProvider>
+    </ErrorBoundary>
+  );
+}

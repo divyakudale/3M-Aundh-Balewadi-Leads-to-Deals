@@ -1,0 +1,6 @@
+{
+  "name": "3M Leads CRM — Pune",
+  "description": "Mobile-first automotive detailing and PPF leads, follow-ups, appointments, quotations, and customer retention CRM for 3M Car Care Studio, Pune.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

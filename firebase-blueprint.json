@@ -1,0 +1,434 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "CRM team member account with role and language preference.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "email": { "type": "string", "format": "email", "maxLength": 150 },
+        "role": { "type": "string", "enum": ["owner", "manager", "staff"] },
+        "active": { "type": "boolean" },
+        "language": { "type": "string", "enum": ["en", "hi", "mr"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "email", "role", "active", "language", "createdAt"]
+    },
+    "StaffInvite": {
+      "title": "StaffInvite",
+      "description": "Owner-created invite allowing a staff/manager to sign in with Google and claim their role.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "email": { "type": "string", "format": "email", "maxLength": 150 },
+        "role": { "type": "string", "enum": ["owner", "manager", "staff"] },
+        "active": { "type": "boolean" },
+        "invitedBy": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "email", "role", "active", "invitedBy", "createdAt"]
+    },
+    "TeamMember": {
+      "title": "TeamMember",
+      "description": "Non-PII directory entry for lead assignment dropdowns.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "role": { "type": "string", "enum": ["owner", "manager", "staff"] },
+        "active": { "type": "boolean" }
+      },
+      "required": ["name", "role", "active"]
+    },
+    "Lead": {
+      "title": "Lead",
+      "description": "Sales enquiry for 3M Car Care Studio - Aundh Balewadi.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "pattern": "^[0-9]{10}$", "minLength": 10, "maxLength": 10 },
+        "whatsapp": { "type": "string", "pattern": "^[0-9]{10}$", "minLength": 10, "maxLength": 10 },
+        "car": { "type": "object" },
+        "service": { "type": "string", "minLength": 1, "maxLength": 250 },
+        "packageId": { "type": "string", "maxLength": 128 },
+        "budget": { "type": "number" },
+        "discountGiven": { "type": "string", "maxLength": 60 },
+        "source": { "type": "string", "maxLength": 60 },
+        "stage": { "type": "string", "maxLength": 60 },
+        "priority": { "type": "string", "enum": ["Hot", "Warm", "Cold"] },
+        "priorityMode": { "type": "string", "enum": ["manual", "auto"] },
+        "score": { "type": "number" },
+        "tags": { "type": "array" },
+        "assignedTo": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "attendedBy": { "type": "string", "maxLength": 80 },
+        "createdBy": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "nextFollowUp": { "type": "string", "maxLength": 30 },
+        "followUpTime": { "type": "string", "maxLength": 20 },
+        "followUpStatus": { "type": "string", "enum": ["Pending", "Done"] },
+        "followUps": { "type": "array" },
+        "bestTimeToCall": { "type": "string", "maxLength": 80 },
+        "rescheduleCount": { "type": "number" },
+        "lostReason": { "type": "string", "maxLength": 120 },
+        "referredBy": { "type": "string", "maxLength": 128 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "deleted": { "type": "boolean" },
+        "notes": { "type": "array" }
+      },
+      "required": ["name", "phone", "service", "source", "stage", "priority", "priorityMode", "score", "assignedTo", "createdBy", "createdAt", "updatedAt", "rescheduleCount", "deleted"]
+    },
+    "LeadCall": {
+      "title": "LeadCall",
+      "description": "Call outcome log entry under a lead.",
+      "type": "object",
+      "properties": {
+        "at": { "type": "string", "maxLength": 40 },
+        "by": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "byName": { "type": "string", "maxLength": 100 },
+        "outcome": { "type": "string", "enum": ["Answered", "Not reachable", "Busy"] },
+        "note": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["at", "by", "byName", "outcome", "createdAt"]
+    },
+    "LeadHistory": {
+      "title": "LeadHistory",
+      "description": "Audit trail entry for stage, assignment, field, or merge changes.",
+      "type": "object",
+      "properties": {
+        "at": { "type": "string", "maxLength": 40 },
+        "by": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "byName": { "type": "string", "maxLength": 100 },
+        "type": { "type": "string", "enum": ["stage", "field", "assign", "merge", "created"] },
+        "from": { "type": "string", "maxLength": 200 },
+        "to": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["at", "by", "byName", "type", "from", "to", "createdAt"]
+    },
+    "PhoneIndex": {
+      "title": "PhoneIndex",
+      "description": "10-digit phone lookup document for duplicate prevention.",
+      "type": "object",
+      "properties": {
+        "leadId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["leadId", "name", "createdAt"]
+    },
+    "PublicLead": {
+      "title": "PublicLead",
+      "description": "Unauthenticated enquiry submitted via the public form.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "phone": { "type": "string", "pattern": "^[0-9]{10}$", "minLength": 10, "maxLength": 10 },
+        "car": { "type": "string", "maxLength": 120 },
+        "service": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "message": { "type": "string", "maxLength": 500 },
+        "language": { "type": "string", "enum": ["en", "hi", "mr"] },
+        "status": { "type": "string", "enum": ["Needs review", "Converted", "Dismissed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "phone", "service", "status", "createdAt"]
+    },
+    "Appointment": {
+      "title": "Appointment",
+      "description": "Bay booking and vehicle intake checklist.",
+      "type": "object",
+      "properties": {
+        "leadId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "leadName": { "type": "string", "maxLength": 120 },
+        "leadPhone": { "type": "string", "maxLength": 15 },
+        "date": { "type": "string", "maxLength": 20 },
+        "slotStart": { "type": "string", "maxLength": 10 },
+        "slotEnd": { "type": "string", "maxLength": 10 },
+        "bay": { "type": "number" },
+        "service": { "type": "string", "maxLength": 120 },
+        "carNotes": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["Scheduled", "Completed", "Cancelled", "No-show"] },
+        "jobStatus": { "type": "string", "enum": ["Not started", "In progress", "Ready", "Delivered"] },
+        "estimatedDelivery": { "type": "string", "maxLength": 30 },
+        "checklist": { "type": "object" },
+        "photos": { "type": "array" },
+        "createdBy": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["leadId", "date", "slotStart", "slotEnd", "bay", "service", "status", "jobStatus", "createdBy", "createdAt", "updatedAt"]
+    },
+    "SlotBooking": {
+      "title": "SlotBooking",
+      "description": "Non-PII slot lock preventing double-booking across bays.",
+      "type": "object",
+      "properties": {
+        "date": { "type": "string", "maxLength": 20 },
+        "slotStart": { "type": "string", "maxLength": 10 },
+        "bay": { "type": "number" },
+        "appointmentId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "createdBy": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 }
+      },
+      "required": ["date", "slotStart", "bay", "appointmentId", "createdBy"]
+    },
+    "Quotation": {
+      "title": "Quotation",
+      "description": "Versioned quotation with segment pricing and discount controls.",
+      "type": "object",
+      "properties": {
+        "leadId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "leadName": { "type": "string", "maxLength": 120 },
+        "leadPhone": { "type": "string", "maxLength": 15 },
+        "carLabel": { "type": "string", "maxLength": 120 },
+        "number": { "type": "string", "maxLength": 40 },
+        "version": { "type": "number" },
+        "parentId": { "type": "string", "maxLength": 128 },
+        "items": { "type": "array" },
+        "packageId": { "type": "string", "maxLength": 128 },
+        "subtotal": { "type": "number" },
+        "discount": { "type": "object" },
+        "total": { "type": "number" },
+        "validTill": { "type": "string", "maxLength": 30 },
+        "status": { "type": "string", "enum": ["Draft", "Sent", "Accepted", "Rejected", "Expired"] },
+        "sentAt": { "type": "string", "maxLength": 40 },
+        "createdBy": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "deleted": { "type": "boolean" }
+      },
+      "required": ["leadId", "number", "version", "items", "subtotal", "total", "validTill", "status", "createdBy", "createdAt", "updatedAt", "deleted"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Advance and balance payment record.",
+      "type": "object",
+      "properties": {
+        "leadId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "quotationId": { "type": "string", "maxLength": 128 },
+        "appointmentId": { "type": "string", "maxLength": 128 },
+        "amount": { "type": "number" },
+        "mode": { "type": "string", "enum": ["cash", "upi", "card", "bank"] },
+        "type": { "type": "string", "enum": ["advance", "balance"] },
+        "at": { "type": "string", "maxLength": 40 },
+        "receivedBy": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "receivedByName": { "type": "string", "maxLength": 100 },
+        "note": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["leadId", "amount", "mode", "type", "at", "receivedBy", "createdAt"]
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "Converted Won lead profile with vehicle and spend history.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "pattern": "^[0-9]{10}$", "minLength": 10, "maxLength": 10 },
+        "birthday": { "type": "string", "maxLength": 20 },
+        "cars": { "type": "array" },
+        "createdFromLeadId": { "type": "string", "maxLength": 128 },
+        "referredBy": { "type": "string", "maxLength": 128 },
+        "totalSpent": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "deleted": { "type": "boolean" }
+      },
+      "required": ["name", "phone", "cars", "totalSpent", "createdAt", "updatedAt", "deleted"]
+    },
+    "CustomerService": {
+      "title": "CustomerService",
+      "description": "Completed service record and next maintenance due reminder.",
+      "type": "object",
+      "properties": {
+        "date": { "type": "string", "maxLength": 30 },
+        "service": { "type": "string", "maxLength": 120 },
+        "car": { "type": "string", "maxLength": 120 },
+        "amount": { "type": "number" },
+        "nextServiceDue": { "type": "string", "maxLength": 30 },
+        "reminderSent": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["date", "service", "car", "amount", "reminderSent", "createdAt"]
+    },
+    "ReferralName": {
+      "title": "ReferralName",
+      "description": "Non-PII customer name entry for referral picker.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 }
+      },
+      "required": ["name"]
+    },
+    "Referral": {
+      "title": "Referral",
+      "description": "Customer referral tracking record.",
+      "type": "object",
+      "properties": {
+        "referrerCustomerId": { "type": "string", "maxLength": 128 },
+        "referrerName": { "type": "string", "maxLength": 120 },
+        "referredLeadId": { "type": "string", "maxLength": 128 },
+        "referredName": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["Pending", "Won"] },
+        "rewardGiven": { "type": "boolean" },
+        "rewardNote": { "type": "string", "maxLength": 300 },
+        "createdBy": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["referrerCustomerId", "referredLeadId", "status", "rewardGiven", "createdBy", "createdAt"]
+    },
+    "SettingDoc": {
+      "title": "SettingDoc",
+      "description": "Studio configuration document.",
+      "type": "object",
+      "properties": {
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "CustomService": {
+      "title": "CustomService",
+      "description": "Custom 3M service or treatment added by studio team.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 60 },
+        "unit": { "type": "string", "enum": ["job", "sqft", "piece"] },
+        "prices": { "type": "object" },
+        "createdBy": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "unit", "prices", "createdBy", "createdAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Immutable activity audit log entry.",
+      "type": "object",
+      "properties": {
+        "at": { "type": "string", "maxLength": 40 },
+        "uid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 100 },
+        "action": { "type": "string", "maxLength": 60 },
+        "entity": { "type": "string", "maxLength": 40 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["at", "uid", "userName", "action", "entity", "entityId", "summary", "createdAt"]
+    },
+    "TrashItem": {
+      "title": "TrashItem",
+      "description": "Soft-deleted record stored in recycle bin.",
+      "type": "object",
+      "properties": {
+        "entity": { "type": "string", "enum": ["lead", "quotation", "customer"] },
+        "originalId": { "type": "string", "maxLength": 128 },
+        "data": { "type": "object" },
+        "deletedAt": { "type": "string", "maxLength": 40 },
+        "deletedBy": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "deletedByName": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["entity", "originalId", "data", "deletedAt", "deletedBy", "createdAt"]
+    },
+    "OwnerConfig": {
+      "title": "OwnerConfig",
+      "description": "Owner-only daily WhatsApp report schedule and number configuration.",
+      "type": "object",
+      "properties": {
+        "ownerWhatsapp": { "type": "string", "pattern": "^[0-9]{10}$", "minLength": 10, "maxLength": 10 },
+        "reportTime": { "type": "string", "maxLength": 10 },
+        "autoSendAtSixPm": { "type": "boolean" },
+        "lastSentDate": { "type": "string", "maxLength": 20 },
+        "lastSentAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerWhatsapp", "reportTime", "autoSendAtSixPm", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "User accounts and role records"
+    },
+    "/staffInvites/{inviteEmail}": {
+      "schema": { "$ref": "#/entities/StaffInvite" },
+      "description": "Owner-created staff invitations keyed by lowercase email"
+    },
+    "/team/{userId}": {
+      "schema": { "$ref": "#/entities/TeamMember" },
+      "description": "Non-PII staff names for assignment selectors"
+    },
+    "/leads/{leadId}": {
+      "schema": { "$ref": "#/entities/Lead" },
+      "description": "Primary CRM leads"
+    },
+    "/leads/{leadId}/calls/{callId}": {
+      "schema": { "$ref": "#/entities/LeadCall" },
+      "description": "Call log entries for a lead"
+    },
+    "/leads/{leadId}/history/{historyId}": {
+      "schema": { "$ref": "#/entities/LeadHistory" },
+      "description": "Lifecycle and field audit trail for a lead"
+    },
+    "/phones/{phone10}": {
+      "schema": { "$ref": "#/entities/PhoneIndex" },
+      "description": "10-digit phone lookup table for duplicate blocking"
+    },
+    "/publicLeads/{leadId}": {
+      "schema": { "$ref": "#/entities/PublicLead" },
+      "description": "Write-only public enquiry submissions"
+    },
+    "/appointments/{appointmentId}": {
+      "schema": { "$ref": "#/entities/Appointment" },
+      "description": "Studio bay appointments and intake checklists"
+    },
+    "/slotBookings/{slotKey}": {
+      "schema": { "$ref": "#/entities/SlotBooking" },
+      "description": "Non-PII slot lock documents"
+    },
+    "/quotations/{quotationId}": {
+      "schema": { "$ref": "#/entities/Quotation" },
+      "description": "Versioned service quotations"
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/Payment" },
+      "description": "Advance and balance payments"
+    },
+    "/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/Customer" },
+      "description": "Won customer profiles"
+    },
+    "/customers/{customerId}/services/{serviceId}": {
+      "schema": { "$ref": "#/entities/CustomerService" },
+      "description": "Completed services and maintenance due dates"
+    },
+    "/referralNames/{customerId}": {
+      "schema": { "$ref": "#/entities/ReferralName" },
+      "description": "Non-PII customer display names for referral picker"
+    },
+    "/referrals/{referralId}": {
+      "schema": { "$ref": "#/entities/Referral" },
+      "description": "Referral tracking records"
+    },
+    "/settings/{settingKey}": {
+      "schema": { "$ref": "#/entities/SettingDoc" },
+      "description": "Studio configuration documents"
+    },
+    "/ownerConfig/{configId}": {
+      "schema": { "$ref": "#/entities/OwnerConfig" },
+      "description": "Owner-only daily WhatsApp report configuration"
+    },
+    "/customServices/{serviceId}": {
+      "schema": { "$ref": "#/entities/CustomService" },
+      "description": "Custom services and treatments added by studio team"
+    },
+    "/activity/{activityId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Immutable CRM activity audit log"
+    },
+    "/trash/{trashId}": {
+      "schema": { "$ref": "#/entities/TrashItem" },
+      "description": "Recycle bin for soft-deleted items"
+    }
+  }
+}

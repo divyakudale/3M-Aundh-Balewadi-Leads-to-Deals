@@ -1,0 +1,998 @@
+import React, { useEffect, useState } from 'react';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+} from 'firebase/firestore';
+import { Download, Plus, RefreshCw, RotateCcw, Trash2, Upload, UserPlus } from 'lucide-react';
+import { useAuth } from '../hooks/useAuth';
+import { useCRMData } from '../hooks/useCRMData';
+import { logActivity } from '../lib/activity';
+import { DEFAULT_ADVISORS, DEFAULT_SETTINGS, PDF_AND_CATALOG_SERVICES } from '../lib/defaults';
+import { createStaffAuthAccount, db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { formatFullDateTime, SEGMENT_LABELS, todayIso } from '../lib/utils';
+import type { ActivityLog, MediaItem, TrashItem, UserProfile, UserRole } from '../types/crm';
+
+export const SettingsPage: React.FC = () => {
+  const { profile } = useAuth();
+  const { settings, refreshSettings } = useCRMData();
+
+  const [tab, setTab] = useState<'studio' | 'services' | 'templates' | 'team' | 'trash' | 'activity' | 'backup'>('studio');
+  const [savedNotice, setSavedNotice] = useState('');
+
+  // Local editable copies
+  const [studio, setStudio] = useState(settings.studio);
+  const [advisorsInput, setAdvisorsInput] = useState((settings.advisors || DEFAULT_ADVISORS).join(', '));
+  const [bays, setBays] = useState(settings.bays);
+  const [monthlyTarget, setMonthlyTarget] = useState(settings.monthlyTarget);
+  const [followupRules, setFollowupRules] = useState(settings.followupRules);
+  const [services, setServices] = useState(settings.services);
+  const [templates, setTemplates] = useState(settings.templates);
+  const [media, setMedia] = useState(settings.media);
+
+  // Add custom template & media inputs
+  const [newTplName, setNewTplName] = useState('');
+  const [newTplText, setNewTplText] = useState('');
+  const [newMediaTitle, setNewMediaTitle] = useState('');
+  const [newMediaType, setNewMediaType] = useState<MediaItem['type']>('brochure');
+  const [newMediaUrl, setNewMediaUrl] = useState('');
+
+  // Team management & Google invites
+  const [usersList, setUsersList] = useState<UserProfile[]>([]);
+  const [invitesList, setInvitesList] = useState<{ id: string; name: string; email: string; role: UserRole; active: boolean }[]>([]);
+  const [inviteName, setInviteName] = useState('');
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteRole, setInviteRole] = useState<UserRole>('staff');
+  const [inviteMsg, setInviteMsg] = useState('');
+
+  const [newName, setNewName] = useState('');
+  const [newEmail, setNewEmail] = useState('');
+  const [newPass, setNewPass] = useState('');
+  const [newRole, setNewRole] = useState<UserRole>('staff');
+  const [teamMsg, setTeamMsg] = useState('');
+
+  // Trash & Activity
+  const [trashItems, setTrashItems] = useState<TrashItem[]>([]);
+  const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([]);
+  const [activityFilter, setActivityFilter] = useState('');
+
+  // Backup restore
+  const [restoreFileData, setRestoreFileData] = useState<Record<string, unknown[]> | null>(null);
+  const [restoring, setRestoring] = useState(false);
+
+  useEffect(() => {
+    setStudio(settings.studio);
+    setAdvisorsInput((settings.advisors || DEFAULT_ADVISORS).join(', '));
+    setBays(settings.bays);
+    setMonthlyTarget(settings.monthlyTarget);
+    setFollowupRules(settings.followupRules);
+    setServices(settings.services);
+    setTemplates(settings.templates);
+    setMedia(settings.media);
+  }, [settings]);
+
+  const loadAdminLists = async () => {
+    try {
+      const [uSnap, iSnap, tSnap, aSnap] = await Promise.all([
+        getDocs(query(collection(db, 'users'), limit(100))),
+        getDocs(query(collection(db, 'staffInvites'), limit(100))),
+        getDocs(query(collection(db, 'trash'), limit(100))),
+        getDocs(query(collection(db, 'activity'), orderBy('createdAt', 'desc'), limit(150))),
+      ]);
+      const uList: UserProfile[] = [];
+      uSnap.forEach((d) => uList.push({ uid: d.id, ...(d.data() as Omit<UserProfile, 'uid'>) }));
+      setUsersList(uList);
+
+      const iList: { id: string; name: string; email: string; role: UserRole; active: boolean }[] = [];
+      iSnap.forEach((d) => iList.push({ id: d.id, ...(d.data() as { name: string; email: string; role: UserRole; active: boolean }) }));
+      setInvitesList(iList);
+
+      const tList: TrashItem[] = [];
+      tSnap.forEach((d) => tList.push({ id: d.id, ...(d.data() as Omit<TrashItem, 'id'>) }));
+      setTrashItems(tList);
+
+      const aList: ActivityLog[] = [];
+      aSnap.forEach((d) => aList.push({ id: d.id, ...(d.data() as Omit<ActivityLog, 'id'>) }));
+      setActivityLogs(aList);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'settings/admin');
+    }
+  };
+
+  useEffect(() => {
+    void loadAdminLists();
+  }, []);
+
+  const flash = (msg: string) => {
+    setSavedNotice(msg);
+    setTimeout(() => setSavedNotice(''), 2500);
+  };
+
+  const saveStudioAndBays = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const ts = serverTimestamp();
+    const advisorsList = advisorsInput
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    await Promise.all([
+      setDoc(doc(db, 'settings', 'studio'), { ...studio, updatedAt: ts }),
+      setDoc(doc(db, 'settings', 'advisors'), {
+        list: advisorsList.length > 0 ? advisorsList : DEFAULT_ADVISORS,
+        updatedAt: ts,
+      }),
+      setDoc(doc(db, 'settings', 'bays'), { ...bays, updatedAt: ts }),
+      setDoc(doc(db, 'settings', 'targets'), { monthlyTarget, updatedAt: ts }),
+      setDoc(doc(db, 'settings', 'followupRules'), { rules: followupRules, updatedAt: ts }),
+    ]);
+    await refreshSettings();
+    flash('Studio, advisors & rules saved.');
+  };
+
+  const syncAundhBalewadiStudioDefaults = async () => {
+    const ts = serverTimestamp();
+    setStudio(DEFAULT_SETTINGS.studio);
+    setAdvisorsInput(DEFAULT_ADVISORS.join(', '));
+    await Promise.all([
+      setDoc(doc(db, 'settings', 'studio'), { ...DEFAULT_SETTINGS.studio, updatedAt: ts }),
+      setDoc(doc(db, 'settings', 'advisors'), { list: DEFAULT_ADVISORS, updatedAt: ts }),
+    ]);
+    await refreshSettings();
+    flash('Synced Aundh Balewadi store details from Quotation Maker.');
+  };
+
+  const saveServices = async () => {
+    await setDoc(doc(db, 'settings', 'services'), {
+      list: services,
+      updatedAt: serverTimestamp(),
+    });
+    await refreshSettings();
+    flash('Services & segment pricing saved.');
+  };
+
+  const syncPdfAndCatalogServices = async () => {
+    const existingNames = new Set(PDF_AND_CATALOG_SERVICES.map((s) => s.name.toLowerCase()));
+    const customExtras = services.filter((s) => !existingNames.has(s.name.toLowerCase()));
+    const merged = [...PDF_AND_CATALOG_SERVICES, ...customExtras];
+    setServices(merged);
+    await setDoc(doc(db, 'settings', 'services'), {
+      list: merged,
+      updatedAt: serverTimestamp(),
+    });
+    await refreshSettings();
+    flash('Synced all PDF & Quotation Maker services.');
+  };
+
+  const saveTemplatesAndMedia = async () => {
+    const ts = serverTimestamp();
+    await Promise.all([
+      setDoc(doc(db, 'settings', 'templates'), { map: templates, updatedAt: ts }),
+      setDoc(doc(db, 'settings', 'media'), { list: media, updatedAt: ts }),
+    ]);
+    await refreshSettings();
+    flash('Templates & media links saved.');
+  };
+
+  const handleAddMediaLink = () => {
+    const title = newMediaTitle.trim();
+    const url = newMediaUrl.trim();
+    if (!title || !url) return;
+    setMedia([
+      ...media,
+      {
+        id: `media_${Date.now()}`,
+        title,
+        type: newMediaType,
+        url,
+      },
+    ]);
+    setNewMediaTitle('');
+    setNewMediaUrl('');
+  };
+
+  const handleAddCustomTemplate = () => {
+    const rawKey = newTplName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+    const text = newTplText.trim();
+    if (!rawKey || !text) return;
+    setTemplates({ ...templates, [rawKey]: text });
+    setNewTplName('');
+    setNewTplText('');
+  };
+
+  const handleInviteGoogleStaff = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!profile) return;
+    setInviteMsg('');
+    const emailLower = inviteEmail.trim().toLowerCase();
+    if (!inviteName.trim() || !emailLower.includes('@')) {
+      setInviteMsg('Enter a valid name and Google email address.');
+      return;
+    }
+    try {
+      const inviteRef = doc(db, 'staffInvites', emailLower);
+      const existingInvite = await getDoc(inviteRef);
+      if (existingInvite.exists()) {
+        await updateDoc(inviteRef, {
+          name: inviteName.trim(),
+          role: inviteRole,
+          active: true,
+        });
+      } else {
+        await setDoc(inviteRef, {
+          name: inviteName.trim(),
+          email: emailLower,
+          role: inviteRole,
+          active: true,
+          invitedBy: profile.uid,
+          createdAt: serverTimestamp(),
+        });
+      }
+      await logActivity({
+        uid: profile.uid,
+        userName: profile.name,
+        action: 'invite_user',
+        entity: 'user',
+        entityId: emailLower,
+        summary: `Invited ${inviteName.trim()} (${emailLower}) as ${inviteRole}`,
+      });
+      setInviteName('');
+      setInviteEmail('');
+      setInviteMsg(`Invited ${emailLower}. They can now sign in with "Continue with Google"!`);
+      await loadAdminLists();
+    } catch (err) {
+      setInviteMsg(err instanceof Error ? err.message : 'Failed to create invite');
+    }
+  };
+
+  const removeInvite = async (emailKey: string) => {
+    await deleteDoc(doc(db, 'staffInvites', emailKey));
+    await loadAdminLists();
+  };
+
+  const handleCreateStaff = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setTeamMsg('');
+    if (!newName.trim() || !newEmail.trim() || newPass.length < 6) {
+      setTeamMsg('Name, email, and password (6+ chars) are required.');
+      return;
+    }
+    try {
+      const uid = await createStaffAuthAccount(newEmail.trim(), newPass);
+      await setDoc(doc(db, 'users', uid), {
+        name: newName.trim(),
+        email: newEmail.trim().toLowerCase(),
+        role: newRole,
+        active: true,
+        language: 'en',
+        createdAt: serverTimestamp(),
+      });
+      await setDoc(doc(db, 'team', uid), {
+        name: newName.trim(),
+        role: newRole,
+        active: true,
+      });
+      if (profile) {
+        await logActivity({
+          uid: profile.uid,
+          userName: profile.name,
+          action: 'create_user',
+          entity: 'user',
+          entityId: uid,
+          summary: `Created ${newRole} account for ${newName.trim()}`,
+        });
+      }
+      setNewName('');
+      setNewEmail('');
+      setNewPass('');
+      setTeamMsg('Team account created!');
+      await loadAdminLists();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('operation-not-allowed')) {
+        setTeamMsg(
+          'Enable Email/Password sign-in in Firebase Console → Authentication → Sign-in method, then try again.'
+        );
+      } else {
+        setTeamMsg(msg);
+      }
+    }
+  };
+
+  const toggleUserActive = async (u: UserProfile) => {
+    const next = !u.active;
+    await updateDoc(doc(db, 'users', u.uid), { active: next });
+    await updateDoc(doc(db, 'team', u.uid), { active: next });
+    await loadAdminLists();
+  };
+
+  const changeUserRole = async (u: UserProfile, role: UserRole) => {
+    await updateDoc(doc(db, 'users', u.uid), { role });
+    await updateDoc(doc(db, 'team', u.uid), { role });
+    await loadAdminLists();
+  };
+
+  const restoreTrashItem = async (item: TrashItem) => {
+    const col = item.entity === 'lead' ? 'leads' : item.entity === 'quotation' ? 'quotations' : 'customers';
+    await updateDoc(doc(db, col, item.originalId), {
+      deleted: false,
+      updatedAt: serverTimestamp(),
+    });
+    await deleteDoc(doc(db, 'trash', item.id));
+    await loadAdminLists();
+    flash(`Restored ${item.entity}.`);
+  };
+
+  const emptyTrash = async () => {
+    for (const tItem of trashItems) {
+      const col = tItem.entity === 'lead' ? 'leads' : tItem.entity === 'quotation' ? 'quotations' : 'customers';
+      await deleteDoc(doc(db, col, tItem.originalId)).catch(() => {});
+      await deleteDoc(doc(db, 'trash', tItem.id));
+    }
+    await loadAdminLists();
+    flash('Recycle bin emptied.');
+  };
+
+  const downloadBackupJson = async () => {
+    const cols = ['leads', 'customers', 'appointments', 'quotations', 'payments', 'referrals', 'settings'];
+    const dump: Record<string, unknown[]> = {};
+    for (const c of cols) {
+      const snap = await getDocs(query(collection(db, c), limit(500)));
+      dump[c] = snap.docs.map((d) => ({ _id: d.id, ...d.data() }));
+    }
+    const blob = new Blob([JSON.stringify(dump, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `3M_Aundh_Balewadi_CRM_Backup_${todayIso()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleBackupFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    setRestoreFileData(JSON.parse(text));
+  };
+
+  const confirmRestoreBackup = async () => {
+    if (!restoreFileData) return;
+    setRestoring(true);
+    try {
+      const restorable = ['leads', 'customers', 'appointments', 'quotations'];
+      for (const col of restorable) {
+        const docs = restoreFileData[col];
+        if (!Array.isArray(docs)) continue;
+        for (const item of docs.slice(0, 200)) {
+          const rec = { ...(item as Record<string, unknown>) };
+          const id = String(rec._id || '');
+          delete rec._id;
+          if (!id) continue;
+          rec.createdAt = serverTimestamp();
+          rec.updatedAt = serverTimestamp();
+          await setDoc(doc(db, col, id), rec, { merge: true });
+        }
+      }
+      setRestoreFileData(null);
+      flash('Backup restored cleanly.');
+    } finally {
+      setRestoring(false);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div>
+          <h1 className="font-display text-xl font-bold text-slate-900 dark:text-white">
+            Studio Settings &amp; Administration
+          </h1>
+          <p className="text-xs text-slate-500">Owner-only configuration, team, bin, audit log &amp; backup</p>
+        </div>
+        {savedNotice && (
+          <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+            {savedNotice}
+          </span>
+        )}
+      </div>
+
+      <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-x-auto">
+        {[
+          { id: 'studio', label: 'Studio & Bays' },
+          { id: 'services', label: 'Services' },
+          { id: 'templates', label: 'Templates & Media' },
+          { id: 'team', label: 'Team' },
+          { id: 'trash', label: `Recycle Bin (${trashItems.length})` },
+          { id: 'activity', label: 'Activity Log' },
+          { id: 'backup', label: 'Backup' },
+        ].map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setTab(t.id as typeof tab)}
+            className={`min-h-[38px] px-3 rounded-lg text-xs font-semibold whitespace-nowrap ${
+              tab === t.id
+                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-400'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'studio' && (
+        <form onSubmit={saveStudioAndBays} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
+            <span className="text-xs font-bold uppercase text-slate-500">Store Profile (Aundh Balewadi)</span>
+            <button
+              type="button"
+              onClick={() => void syncAundhBalewadiStudioDefaults()}
+              className="min-h-[34px] px-3 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold inline-flex items-center gap-1.5"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Sync Quotation Maker Store Details
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium mb-1">Studio Name</label>
+              <input type="text" value={studio.name} onChange={(e) => setStudio({ ...studio, name: e.target.value })} className="w-full min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">Studio Phone(s)</label>
+              <input type="text" value={studio.phone} onChange={(e) => setStudio({ ...studio, phone: e.target.value })} className="w-full min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 font-mono text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">Studio Email</label>
+              <input type="email" value={studio.email || ''} onChange={(e) => setStudio({ ...studio, email: e.target.value })} className="w-full min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">GSTIN</label>
+              <input type="text" value={studio.gstin || ''} onChange={(e) => setStudio({ ...studio, gstin: e.target.value })} className="w-full min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 font-mono text-sm" />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium mb-1">Address</label>
+              <input type="text" value={studio.address} onChange={(e) => setStudio({ ...studio, address: e.target.value })} className="w-full min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">Google Maps Link</label>
+              <input type="url" value={studio.mapsLink} onChange={(e) => setStudio({ ...studio, mapsLink: e.target.value })} className="w-full min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">Google Review Link</label>
+              <input type="url" value={studio.reviewLink} onChange={(e) => setStudio({ ...studio, reviewLink: e.target.value })} className="w-full min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm" />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium mb-1">Attended By Advisors (comma-separated)</label>
+              <input
+                type="text"
+                value={advisorsInput}
+                onChange={(e) => setAdvisorsInput(e.target.value)}
+                placeholder="OK, Saurabh, Laxman, Divya"
+                className="w-full min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <div>
+              <label className="block text-xs font-medium mb-1">Bay Count</label>
+              <input type="number" min={1} max={15} value={bays.bayCount} onChange={(e) => setBays({ ...bays, bayCount: Number(e.target.value) || 1 })} className="w-full min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 font-mono text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">Slot Minutes</label>
+              <input type="number" min={30} max={480} step={30} value={bays.slotMinutes} onChange={(e) => setBays({ ...bays, slotMinutes: Number(e.target.value) || 120 })} className="w-full min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 font-mono text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">Monthly Won Target</label>
+              <input type="number" min={1} value={monthlyTarget} onChange={(e) => setMonthlyTarget(Number(e.target.value) || 1)} className="w-full min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 font-mono text-sm" />
+            </div>
+          </div>
+
+          <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+            <h3 className="text-xs font-bold uppercase text-slate-500 mb-2">Stage Follow-up Days</h3>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {Object.entries(followupRules).map(([stage, days]) => (
+                <div key={stage}>
+                  <label className="block text-[11px] text-slate-500 mb-1">{stage}</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={days}
+                    onChange={(e) => setFollowupRules({ ...followupRules, [stage]: Number(e.target.value) || 0 })}
+                    className="w-full min-h-[38px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 font-mono text-xs"
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <button type="submit" className="min-h-[44px] px-5 rounded-lg bg-red-600 text-white text-sm font-semibold">
+            Save Studio Settings
+          </button>
+        </form>
+      )}
+
+      {tab === 'services' && (
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
+            <div>
+              <h3 className="text-sm font-semibold">Services &amp; Treatments Catalog ({services.length})</h3>
+              <p className="text-xs text-slate-500">Edit Small / Medium / Large / X-Large pricing or add custom treatments</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void syncPdfAndCatalogServices()}
+              className="min-h-[36px] px-3 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold inline-flex items-center gap-1.5"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Sync PDF &amp; Catalog Services
+            </button>
+          </div>
+
+          <div className="space-y-3 max-h-[60vh] overflow-y-auto pr-1">
+            {services.map((svc, idx) => (
+              <div key={svc.id || idx} className="grid grid-cols-2 sm:grid-cols-12 gap-2 items-end pb-3 border-b border-slate-100 dark:border-slate-800 text-xs">
+                <div className="col-span-2 sm:col-span-3">
+                  <label className="block text-[10px] text-slate-400 uppercase mb-0.5">Service Name</label>
+                  <input
+                    type="text"
+                    value={svc.name}
+                    onChange={(e) => {
+                      const next = [...services];
+                      next[idx] = { ...next[idx], name: e.target.value };
+                      setServices(next);
+                    }}
+                    className="w-full min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-[10px] text-slate-400 uppercase mb-0.5">Category</label>
+                  <input
+                    type="text"
+                    value={svc.category || ''}
+                    onChange={(e) => {
+                      const next = [...services];
+                      next[idx] = { ...next[idx], category: e.target.value };
+                      setServices(next);
+                    }}
+                    placeholder="Ceramic & Graphene"
+                    className="w-full min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] text-slate-400 uppercase mb-0.5">Unit</label>
+                  <select
+                    value={svc.unit}
+                    onChange={(e) => {
+                      const next = [...services];
+                      next[idx] = { ...next[idx], unit: e.target.value as 'job' | 'sqft' | 'piece' };
+                      setServices(next);
+                    }}
+                    className="w-full min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-1.5"
+                  >
+                    <option value="job">job</option>
+                    <option value="sqft">sqft</option>
+                    <option value="piece">piece</option>
+                  </select>
+                </div>
+                {(['small', 'medium', 'large', 'xlarge'] as const).map((seg) => (
+                  <div key={seg} className="sm:col-span-1">
+                    <label className="block text-[10px] text-slate-400 uppercase mb-0.5">{SEGMENT_LABELS[seg]}</label>
+                    <input
+                      type="number"
+                      value={svc.prices[seg] ?? 0}
+                      onChange={(e) => {
+                        const next = [...services];
+                        next[idx] = {
+                          ...next[idx],
+                          prices: { ...next[idx].prices, [seg]: Number(e.target.value) || 0 },
+                        };
+                        setServices(next);
+                      }}
+                      className="w-full min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 font-mono"
+                    />
+                  </div>
+                ))}
+                <div className="flex justify-end sm:col-span-2">
+                  <button
+                    type="button"
+                    onClick={() => setServices(services.filter((_, i) => i !== idx))}
+                    className="min-h-[36px] px-2.5 rounded-lg border border-red-200 dark:border-red-900 text-red-600 inline-flex items-center gap-1"
+                    aria-label="Remove service"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete</span>
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() =>
+                setServices([
+                  ...services,
+                  {
+                    id: `svc_${Date.now()}`,
+                    category: 'Custom Treatments',
+                    name: 'New 3M Treatment',
+                    unit: 'job',
+                    prices: { small: 5000, medium: 6000, large: 7500, xlarge: 9000 },
+                  },
+                ])
+              }
+              className="min-h-[42px] px-3 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold inline-flex items-center gap-1"
+            >
+              <Plus className="w-3.5 h-3.5" /> Add Custom Service / Treatment
+            </button>
+            <button type="button" onClick={() => void saveServices()} className="min-h-[42px] px-4 rounded-lg bg-red-600 text-white text-xs font-semibold">
+              Save Pricing
+            </button>
+          </div>
+        </div>
+      )}
+
+      {tab === 'templates' && (
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-6">
+          {/* Editable Media Library */}
+          <div className="space-y-3">
+            <h3 className="text-xs font-bold uppercase text-slate-500">
+              Media Library Links (All links appear as 1-tap WhatsApp buttons on Lead Detail)
+            </h3>
+            {media.map((m, idx) => (
+              <div key={m.id || idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                <input
+                  type="text"
+                  value={m.title}
+                  onChange={(e) => {
+                    const n = [...media];
+                    n[idx] = { ...n[idx], title: e.target.value };
+                    setMedia(n);
+                  }}
+                  placeholder="Button Title"
+                  className="sm:col-span-3 min-h-[38px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs"
+                />
+                <select
+                  value={m.type}
+                  onChange={(e) => {
+                    const n = [...media];
+                    n[idx] = { ...n[idx], type: e.target.value as MediaItem['type'] };
+                    setMedia(n);
+                  }}
+                  className="sm:col-span-2 min-h-[38px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 text-xs"
+                >
+                  <option value="pricelist">Price List</option>
+                  <option value="brochure">Brochure</option>
+                  <option value="catalogue">Catalogue</option>
+                  <option value="video">Video</option>
+                  <option value="location">Location</option>
+                  <option value="review">Review</option>
+                  <option value="other">Other</option>
+                </select>
+                <input
+                  type="text"
+                  value={m.url}
+                  onChange={(e) => {
+                    const n = [...media];
+                    n[idx] = { ...n[idx], url: e.target.value };
+                    setMedia(n);
+                  }}
+                  placeholder="https://... or /assets/..."
+                  className="sm:col-span-6 min-h-[38px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs font-mono"
+                />
+                <button
+                  type="button"
+                  onClick={() => setMedia(media.filter((_, i) => i !== idx))}
+                  className="sm:col-span-1 min-h-[38px] rounded-lg border border-red-200 dark:border-red-900 text-red-600 flex items-center justify-center"
+                  aria-label="Delete media item"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))}
+
+            {/* Add new media link */}
+            <div className="rounded-lg border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-3 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+              <input
+                type="text"
+                value={newMediaTitle}
+                onChange={(e) => setNewMediaTitle(e.target.value)}
+                placeholder="New link title (e.g. Ceramic Video)"
+                className="sm:col-span-3 min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs"
+              />
+              <select
+                value={newMediaType}
+                onChange={(e) => setNewMediaType(e.target.value as MediaItem['type'])}
+                className="sm:col-span-2 min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs"
+              >
+                <option value="brochure">Brochure</option>
+                <option value="catalogue">Catalogue</option>
+                <option value="pricelist">Price List</option>
+                <option value="video">Video</option>
+                <option value="location">Location</option>
+                <option value="review">Review</option>
+                <option value="other">Other</option>
+              </select>
+              <input
+                type="text"
+                value={newMediaUrl}
+                onChange={(e) => setNewMediaUrl(e.target.value)}
+                placeholder="https://... media URL"
+                className="sm:col-span-5 min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs font-mono"
+              />
+              <button
+                type="button"
+                onClick={handleAddMediaLink}
+                className="sm:col-span-2 min-h-[36px] rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold inline-flex items-center justify-center gap-1"
+              >
+                <Plus className="w-3.5 h-3.5" /> Add Link
+              </button>
+            </div>
+          </div>
+
+          {/* Editable WhatsApp Message Templates */}
+          <div className="space-y-3 pt-4 border-t border-slate-100 dark:border-slate-800">
+            <h3 className="text-xs font-bold uppercase text-slate-500">
+              WhatsApp Message Templates (Variables: {'{name}'}, {'{service}'}, {'{car}'}, {'{link}'}, {'{studio}'}, {'{amount}'})
+            </h3>
+            {Object.entries(templates).map(([key, val]) => (
+              <div key={key} className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-medium capitalize">{key.replace(/_/g, ' ')}</label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = { ...templates };
+                      delete next[key];
+                      setTemplates(next);
+                    }}
+                    className="text-[11px] text-red-600 hover:underline"
+                  >
+                    Delete
+                  </button>
+                </div>
+                <textarea rows={2} value={val} onChange={(e) => setTemplates({ ...templates, [key]: e.target.value })} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 p-2 text-xs" />
+              </div>
+            ))}
+
+            {/* Add custom template */}
+            <div className="rounded-lg border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-3 space-y-2">
+              <div className="text-xs font-semibold">Add New Custom WhatsApp Template</div>
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                <input
+                  type="text"
+                  value={newTplName}
+                  onChange={(e) => setNewTplName(e.target.value)}
+                  placeholder="Template name (e.g. ppf_discount_offer)"
+                  className="min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs"
+                />
+                <input
+                  type="text"
+                  value={newTplText}
+                  onChange={(e) => setNewTplText(e.target.value)}
+                  placeholder="Hi {name}, special offer on {service} at {studio}..."
+                  className="sm:col-span-2 min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddCustomTemplate}
+                  className="min-h-[36px] rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold inline-flex items-center justify-center gap-1"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Add Template
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <button type="button" onClick={() => void saveTemplatesAndMedia()} className="min-h-[44px] px-5 rounded-lg bg-red-600 text-white text-sm font-semibold">
+            Save Templates &amp; Media
+          </button>
+        </div>
+      )}
+
+      {tab === 'team' && (
+        <div className="space-y-4">
+          <form onSubmit={handleInviteGoogleStaff} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+            <div className="flex items-center gap-2 text-sm font-semibold">
+              <UserPlus className="w-4 h-4 text-red-600" />
+              <span>Invite Staff / Manager by Google Email (Instant)</span>
+            </div>
+            <p className="text-xs text-slate-500">
+              Staff can click &ldquo;Continue with Google&rdquo; on the login screen with zero extra Firebase setup.
+            </p>
+            {inviteMsg && <div className="text-xs font-medium text-emerald-700 dark:text-emerald-300">{inviteMsg}</div>}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <input type="text" required value={inviteName} onChange={(e) => setInviteName(e.target.value)} placeholder="Staff Name" className="min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm" />
+              <input type="email" required value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} placeholder="staff@gmail.com" className="min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm" />
+              <select value={inviteRole} onChange={(e) => setInviteRole(e.target.value as UserRole)} className="min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-sm">
+                <option value="staff">Staff</option>
+                <option value="manager">Manager</option>
+                <option value="owner">Owner</option>
+              </select>
+            </div>
+            <button type="submit" className="min-h-[42px] px-4 rounded-lg bg-red-600 text-white text-xs font-semibold">
+              Send Google Access Invite
+            </button>
+
+            {invitesList.length > 0 && (
+              <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                <div className="text-xs font-semibold text-slate-500">Invited Emails</div>
+                {invitesList.map((inv) => (
+                  <div key={inv.id} className="flex items-center justify-between text-xs py-1">
+                    <span>
+                      <strong>{inv.name}</strong> ({inv.email}) · <span className="capitalize">{inv.role}</span>
+                    </span>
+                    <button type="button" onClick={() => void removeInvite(inv.id)} className="text-red-600 hover:underline font-medium">
+                      Remove
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </form>
+
+          <form onSubmit={handleCreateStaff} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+            <div className="flex items-center gap-2 text-sm font-semibold">
+              <UserPlus className="w-4 h-4 text-slate-600" />
+              <span>Create Email &amp; Password Login (Requires Email/Password enabled in Firebase Console)</span>
+            </div>
+            {teamMsg && <div className="text-xs text-amber-700 dark:text-amber-300">{teamMsg}</div>}
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+              <input type="text" required value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Full Name" className="min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm" />
+              <input type="email" required value={newEmail} onChange={(e) => setNewEmail(e.target.value)} placeholder="Email" className="min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm" />
+              <input type="password" required minLength={6} value={newPass} onChange={(e) => setNewPass(e.target.value)} placeholder="Password (6+ chars)" className="min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm" />
+              <select value={newRole} onChange={(e) => setNewRole(e.target.value as UserRole)} className="min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-sm">
+                <option value="staff">Staff</option>
+                <option value="manager">Manager</option>
+                <option value="owner">Owner</option>
+              </select>
+            </div>
+            <button type="submit" className="min-h-[42px] px-4 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold">
+              Create Password Account
+            </button>
+          </form>
+
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800">
+            {usersList.map((u) => (
+              <div key={u.uid} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <div className="font-semibold text-sm">{u.name}</div>
+                  <div className="text-xs text-slate-500">{u.email}</div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <select value={u.role} onChange={(e) => void changeUserRole(u, e.target.value as UserRole)} className="min-h-[38px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 text-xs">
+                    <option value="staff">Staff</option>
+                    <option value="manager">Manager</option>
+                    <option value="owner">Owner</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => void toggleUserActive(u)}
+                    className={`min-h-[38px] px-3 rounded-lg text-xs font-semibold border ${
+                      u.active
+                        ? 'border-emerald-300 text-emerald-700 bg-emerald-50 dark:bg-emerald-950/30 dark:text-emerald-300'
+                        : 'border-red-300 text-red-700 bg-red-50 dark:bg-red-950/30 dark:text-red-300'
+                    }`}
+                  >
+                    {u.active ? 'Active' : 'Disabled'}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {tab === 'trash' && (
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-semibold">Soft-Deleted Records</h3>
+            {trashItems.length > 0 && (
+              <button type="button" onClick={() => void emptyTrash()} className="min-h-[38px] px-3 rounded-lg border border-red-300 text-red-600 text-xs font-semibold inline-flex items-center gap-1">
+                <Trash2 className="w-3.5 h-3.5" /> Empty Bin
+              </button>
+            )}
+          </div>
+          {trashItems.length === 0 ? (
+            <p className="text-xs text-slate-500">Recycle bin is empty.</p>
+          ) : (
+            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+              {trashItems.map((item) => (
+                <div key={item.id} className="py-3 flex items-center justify-between gap-2 text-xs">
+                  <div>
+                    <div className="font-semibold capitalize">
+                      {item.entity}: {String(item.data?.name || item.originalId)}
+                    </div>
+                    <div className="text-slate-500">
+                      Deleted by {item.deletedByName || item.deletedBy} · {formatFullDateTime(item.deletedAt)}
+                    </div>
+                  </div>
+                  <button type="button" onClick={() => void restoreTrashItem(item)} className="min-h-[38px] px-3 rounded-lg border border-slate-300 dark:border-slate-700 font-semibold inline-flex items-center gap-1">
+                    <RotateCcw className="w-3.5 h-3.5" /> Restore
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === 'activity' && (
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+          <input
+            type="search"
+            value={activityFilter}
+            onChange={(e) => setActivityFilter(e.target.value)}
+            placeholder="Filter activity by user, action, or lead..."
+            className="w-full min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+          />
+          <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-96 overflow-y-auto text-xs">
+            {activityLogs
+              .filter((a) =>
+                !activityFilter.trim()
+                  ? true
+                  : `${a.userName} ${a.action} ${a.summary}`.toLowerCase().includes(activityFilter.toLowerCase())
+              )
+              .map((a) => (
+                <div key={a.id} className="py-2.5">
+                  <div className="font-medium">{a.summary}</div>
+                  <div className="text-slate-400 mt-0.5">
+                    {a.userName} · {a.action} · {formatFullDateTime(a.at)}
+                  </div>
+                </div>
+              ))}
+          </div>
+        </div>
+      )}
+
+      {tab === 'backup' && (
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+          <div>
+            <h3 className="text-sm font-semibold">Full Studio Backup</h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Download all leads, customers, appointments, quotations, payments, and settings as one JSON file.
+            </p>
+            <button type="button" onClick={() => void downloadBackupJson()} className="mt-3 min-h-[44px] px-4 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-sm font-semibold inline-flex items-center gap-2">
+              <Download className="w-4 h-4" /> Download JSON Backup
+            </button>
+          </div>
+
+          <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-3">
+            <h3 className="text-sm font-semibold">Restore from Backup JSON</h3>
+            <label className="inline-flex items-center gap-2 min-h-[42px] px-4 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold cursor-pointer">
+              <Upload className="w-4 h-4" /> Select Backup File
+              <input type="file" accept=".json" onChange={(e) => void handleBackupFile(e)} className="hidden" />
+            </label>
+
+            {restoreFileData && (
+              <div className="rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/30 p-3 space-y-2 text-xs">
+                <p className="font-semibold">
+                  Backup loaded ({Object.keys(restoreFileData).join(', ')}). Confirm merge restore?
+                </p>
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => setRestoreFileData(null)} className="px-3 py-1.5 rounded border border-slate-300">Cancel</button>
+                  <button type="button" disabled={restoring} onClick={() => void confirmRestoreBackup()} className="px-3 py-1.5 rounded bg-red-600 text-white font-semibold">
+                    {restoring ? 'Restoring...' : 'Confirm Restore'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
