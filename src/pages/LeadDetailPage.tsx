@@ -34,7 +34,7 @@ import { FollowUpModal } from '../components/FollowUpModal';
 import { useAuth } from '../hooks/useAuth';
 import { useCRMData } from '../hooks/useCRMData';
 import { logActivity } from '../lib/activity';
-import { DEFAULT_ADVISORS, LOST_REASONS } from '../lib/defaults';
+import { DEFAULT_ADVISORS, LOST_REASONS, QUOTATION_MAKER_URL } from '../lib/defaults';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { canAssignLeads, canSoftDelete } from '../lib/permissions';
 import {
@@ -55,7 +55,6 @@ interface LeadDetailPageProps {
   onBack: () => void;
   onStartCall: (leadId: string) => void;
   onBookAppointment: (leadId: string) => void;
-  onCreateQuotation: (leadId: string) => void;
   onSoftDeleteLead: (leadId: string) => void;
 }
 
@@ -64,7 +63,6 @@ export const LeadDetailPage: React.FC<LeadDetailPageProps> = ({
   onBack,
   onStartCall,
   onBookAppointment,
-  onCreateQuotation,
   onSoftDeleteLead,
 }) => {
   const { profile } = useAuth();
@@ -701,14 +699,13 @@ export const LeadDetailPage: React.FC<LeadDetailPageProps> = ({
             <CalendarCheck2 className="w-4 h-4" />
             <span>Log Follow-Up</span>
           </button>
-          <button
-            type="button"
-            onClick={() => onCreateQuotation(lead.id)}
-            className="min-h-[44px] px-3.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold inline-flex items-center gap-1.5"
+          <a
+            href={QUOTATION_MAKER_URL}
+            className="min-h-[44px] px-3.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 hover:border-red-500 transition-colors"
           >
             <FileText className="w-4 h-4 text-red-600" />
             <span>Create Quotation</span>
-          </button>
+          </a>
           <button
             type="button"
             onClick={() => onBookAppointment(lead.id)}

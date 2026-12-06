@@ -3,6 +3,7 @@ import type { AllStudioSettings, ServiceConfig } from '../types/crm';
 import { db } from './firebase';
 
 export const DEFAULT_ADVISORS = ['OK', 'Saurabh', 'Laxman', 'Divya'];
+export const QUOTATION_MAKER_URL = 'https://divyakudale.github.io/Quotation-Maker/';
 
 export const PDF_AND_CATALOG_SERVICES: ServiceConfig[] = [
   // Ceramic & Graphene (from PDF + Quotation Maker)

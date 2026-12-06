@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
+import { QUOTATION_MAKER_URL } from '../lib/defaults';
 import { t } from '../lib/i18n';
 import {
   canManageCustomers,
@@ -133,6 +134,18 @@ export const Shell: React.FC<ShellProps> = ({
             .map((item) => {
               const isActive =
                 activeTab === item.id || (item.id === 'leads' && activeTab === 'lead-detail');
+              if (item.id === 'quotations') {
+                return (
+                  <a
+                    key={item.id}
+                    href={QUOTATION_MAKER_URL}
+                    className="w-full min-h-[42px] flex items-center gap-3 px-3 rounded-lg text-sm font-medium transition-colors whitespace-nowrap text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  >
+                    {item.icon}
+                    <span>{item.label}</span>
+                  </a>
+                );
+              }
               return (
                 <button
                   key={item.id}
@@ -360,17 +373,29 @@ export const Shell: React.FC<ShellProps> = ({
             <div className="grid grid-cols-2 gap-2">
               {navItems
                 .filter((i) => i.visible && !['leads', 'followups', 'appointments'].includes(i.id))
-                .map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => handleNav(item.id)}
-                    className="min-h-[48px] flex items-center gap-2.5 px-3.5 rounded-xl border border-slate-200 dark:border-slate-800 text-sm font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
-                  >
-                    {item.icon}
-                    <span>{item.label}</span>
-                  </button>
-                ))}
+                .map((item) =>
+                  item.id === 'quotations' ? (
+                    <a
+                      key={item.id}
+                      href={QUOTATION_MAKER_URL}
+                      onClick={() => setMoreOpen(false)}
+                      className="min-h-[48px] flex items-center gap-2.5 px-3.5 rounded-xl border border-slate-200 dark:border-slate-800 text-sm font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                    >
+                      {item.icon}
+                      <span>{item.label}</span>
+                    </a>
+                  ) : (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => handleNav(item.id)}
+                      className="min-h-[48px] flex items-center gap-2.5 px-3.5 rounded-xl border border-slate-200 dark:border-slate-800 text-sm font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                    >
+                      {item.icon}
+                      <span>{item.label}</span>
+                    </button>
+                  )
+                )}
             </div>
 
             <div className="flex items-center gap-2 pt-2">

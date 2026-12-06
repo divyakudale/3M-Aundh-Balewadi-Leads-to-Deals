@@ -9,6 +9,7 @@ import { CRMProvider, useCRMData } from './hooks/useCRMData';
 import { useFollowUpNotifier } from './hooks/useFollowUpNotifier';
 import { useOwnerSixPmReport } from './hooks/useOwnerSixPmReport';
 import { logActivity } from './lib/activity';
+import { QUOTATION_MAKER_URL } from './lib/defaults';
 import { db } from './lib/firebase';
 import {
   canManageCustomers,
@@ -53,7 +54,6 @@ const CRMAppInner: React.FC<{
   const [showAddLead, setShowAddLead] = useState(false);
   const [convertingPublicLead, setConvertingPublicLead] = useState<PublicLead | null>(null);
   const [preselectLeadForAppt, setPreselectLeadForAppt] = useState<string | null>(null);
-  const [preselectLeadForQuote, setPreselectLeadForQuote] = useState<string | null>(null);
 
   // Post-call popup when returning to app after tapping Call
   const [pendingCallLeadId, setPendingCallLeadId] = useState<string | null>(null);
@@ -174,7 +174,13 @@ const CRMAppInner: React.FC<{
   return (
     <Shell
       activeTab={activeTab}
-      onSelectTab={(tab) => setActiveTab(tab)}
+      onSelectTab={(tab) => {
+        if (tab === 'quotations') {
+          window.location.assign(QUOTATION_MAKER_URL);
+          return;
+        }
+        setActiveTab(tab);
+      }}
       onOpenAddLead={() => {
         setConvertingPublicLead(null);
         setShowAddLead(true);
@@ -217,10 +223,6 @@ const CRMAppInner: React.FC<{
             setPreselectLeadForAppt(id);
             setActiveTab('appointments');
           }}
-          onCreateQuotation={(id) => {
-            setPreselectLeadForQuote(id);
-            setActiveTab('quotations');
-          }}
           onSoftDeleteLead={(id) => void handleSoftDeleteLead(id)}
         />
       )}
@@ -240,12 +242,7 @@ const CRMAppInner: React.FC<{
         />
       )}
 
-      {activeTab === 'quotations' && (
-        <QuotationsPage
-          preselectedLeadId={preselectLeadForQuote}
-          onClearPreselect={() => setPreselectLeadForQuote(null)}
-        />
-      )}
+      {activeTab === 'quotations' && <QuotationsPage />}
 
       {activeTab === 'customers' && canManageCustomers(profile.role) && <CustomersPage />}
 
