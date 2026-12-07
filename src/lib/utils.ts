@@ -299,3 +299,26 @@ export function buildAdvisorOptions(params: {
 
   return result;
 }
+
+export function buildAppointmentSlots(
+  openTime: string,
+  closeTime: string,
+  slotMinutes: number
+): { start: string; end: string }[] {
+  const [oh, om] = openTime.split(':').map(Number);
+  const [ch, cm] = closeTime.split(':').map(Number);
+  let cur = (oh || 9) * 60 + (om || 30);
+  const endLimit = (ch || 19) * 60 + (cm || 30);
+  const slots: { start: string; end: string }[] = [];
+  const step = Math.max(30, slotMinutes || 120);
+
+  while (cur + step <= endLimit) {
+    const sh = String(Math.floor(cur / 60)).padStart(2, '0');
+    const sm = String(cur % 60).padStart(2, '0');
+    const eh = String(Math.floor((cur + step) / 60)).padStart(2, '0');
+    const em = String((cur + step) % 60).padStart(2, '0');
+    slots.push({ start: `${sh}:${sm}`, end: `${eh}:${em}` });
+    cur += step;
+  }
+  return slots;
+}

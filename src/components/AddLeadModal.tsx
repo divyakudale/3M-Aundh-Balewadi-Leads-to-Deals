@@ -9,7 +9,7 @@ import {
   setDoc,
   updateDoc,
 } from 'firebase/firestore';
-import { AlertTriangle, Check, Plus, Search, X } from 'lucide-react';
+import { CalendarCheck2, AlertTriangle, Check, Plus, Search, X } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useCRMData } from '../hooks/useCRMData';
 import { logActivity } from '../lib/activity';
@@ -23,6 +23,7 @@ import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   addDaysIso,
   buildAdvisorOptions,
+  buildAppointmentSlots,
   calculateLeadScore,
   cleanPhone10,
   formatINR,
@@ -46,7 +47,7 @@ export const AddLeadModal: React.FC<AddLeadModalProps> = ({
   convertingPublicLead,
 }) => {
   const { profile } = useAuth();
-  const { settings, team, referralNames } = useCRMData();
+  const { settings, team, referralNames, slotBookings } = useCRMData();
 
   // Required fields
   const [name, setName] = useState(convertingPublicLead?.name || '');
@@ -116,6 +117,36 @@ export const AddLeadModal: React.FC<AddLeadModalProps> = ({
 
   const [tagsInput, setTagsInput] = useState('');
   const [firstNote, setFirstNote] = useState(convertingPublicLead?.message || '');
+
+  // Optional direct appointment booking
+  const apptSlots = useMemo(
+    () => buildAppointmentSlots(settings.bays.openTime, settings.bays.closeTime, settings.bays.slotMinutes),
+    [settings.bays]
+  );
+  const bayNumbers = useMemo(
+    () => Array.from({ length: Math.max(1, settings.bays.bayCount) }, (_, i) => i + 1),
+    [settings.bays.bayCount]
+  );
+  const [bookAppointment, setBookAppointment] = useState(false);
+  const [apptDate, setApptDate] = useState(todayIso());
+  const [apptSlotStart, setApptSlotStart] = useState(() => apptSlots[0]?.start || '09:30');
+  const [apptBay, setApptBay] = useState(1);
+  const [apptEstDelivery, setApptEstDelivery] = useState('');
+  const [apptNotes, setApptNotes] = useState('');
+
+  useEffect(() => {
+    if (apptSlots.length > 0 && !apptSlots.some((s) => s.start === apptSlotStart)) {
+      setApptSlotStart(apptSlots[0].start);
+    }
+  }, [apptSlots, apptSlotStart]);
+
+  const isSlotTaken = useMemo(() => {
+    if (!bookAppointment) return false;
+    return slotBookings.some(
+      (s) => s.date === apptDate && s.slotStart === apptSlotStart && s.bay === apptBay
+    );
+  }, [bookAppointment, slotBookings, apptDate, apptSlotStart, apptBay]);
+
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -272,6 +303,22 @@ export const AddLeadModal: React.FC<AddLeadModalProps> = ({
       return;
     }
 
+    const selectedApptSlot = apptSlots.find((s) => s.start === apptSlotStart) || apptSlots[0];
+    if (bookAppointment) {
+      if (!apptDate) {
+        setError('Select an appointment date.');
+        return;
+      }
+      if (!selectedApptSlot) {
+        setError('No appointment time slots configured in studio settings.');
+        return;
+      }
+      if (isSlotTaken) {
+        setError('Selected bay and time slot is already booked. Choose another free slot.');
+        return;
+      }
+    }
+
     const dup = await checkDuplicatePhone(phone10);
     if (dup) {
       setError(`This number already exists: ${dup.name}`);
@@ -280,6 +327,19 @@ export const AddLeadModal: React.FC<AddLeadModalProps> = ({
 
     setSaving(true);
     try {
+      const slotKey = selectedApptSlot
+        ? `${apptDate}_${selectedApptSlot.start.replace(':', '')}_bay${apptBay}`
+        : '';
+
+      if (bookAppointment && slotKey) {
+        const existingLock = await getDoc(doc(db, 'slotBookings', slotKey));
+        if (existingLock.exists()) {
+          setError('This bay and time slot was just booked. Pick another free slot.');
+          setSaving(false);
+          return;
+        }
+      }
+
       const tags = tagsInput
         .split(',')
         .map((t) => t.trim())
@@ -291,11 +351,13 @@ export const AddLeadModal: React.FC<AddLeadModalProps> = ({
         ? [{ text: firstNote.trim(), at: nowIso, by: profile.uid, byName: profile.name }]
         : [];
 
+      const initialStage = bookAppointment ? 'Appointment Booked' : 'New';
+
       const { score } = calculateLeadScore(
         {
           budget: budgetNum,
           car: { make: carMake.trim(), model: cleanModel, segment },
-          stage: 'New',
+          stage: initialStage,
           notes,
           rescheduleCount: 0,
         },
@@ -317,7 +379,7 @@ export const AddLeadModal: React.FC<AddLeadModalProps> = ({
         },
         service: serviceStr.slice(0, 250),
         source: source.slice(0, 60),
-        stage: 'New',
+        stage: initialStage,
         priority,
         priorityMode: 'manual',
         score,
@@ -348,13 +410,55 @@ export const AddLeadModal: React.FC<AddLeadModalProps> = ({
         createdAt: serverTimestamp(),
       });
 
+      if (bookAppointment && selectedApptSlot && slotKey) {
+        const apptRef = await addDoc(collection(db, 'appointments'), {
+          leadId: leadRef.id,
+          customerId: '',
+          leadName: cleanName.slice(0, 120),
+          leadPhone: phone10,
+          date: apptDate,
+          slotStart: selectedApptSlot.start,
+          slotEnd: selectedApptSlot.end,
+          bay: apptBay,
+          service: serviceStr.slice(0, 120),
+          carNotes: apptNotes.trim().slice(0, 400),
+          status: 'Scheduled',
+          jobStatus: 'Not started',
+          estimatedDelivery: apptEstDelivery || apptDate,
+          checklist: { existingDamage: [], accessories: '', fuelLevel: 'Half', notes: '' },
+          photos: [],
+          createdBy: profile.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+
+        await setDoc(doc(db, 'slotBookings', slotKey), {
+          date: apptDate,
+          slotStart: selectedApptSlot.start,
+          bay: apptBay,
+          appointmentId: apptRef.id,
+          createdBy: profile.uid,
+        });
+
+        await logActivity({
+          uid: profile.uid,
+          userName: profile.name,
+          action: 'book_appointment',
+          entity: 'appointment',
+          entityId: apptRef.id,
+          summary: `Booked ${cleanName} on ${apptDate} ${selectedApptSlot.start} (Bay ${apptBay})`,
+        });
+      }
+
       await addDoc(collection(db, 'leads', leadRef.id, 'history'), {
         at: nowIso,
         by: profile.uid,
         byName: profile.name,
         type: 'created',
         from: '',
-        to: `New (${source}) · Attended by ${finalAttendedBy}`,
+        to: bookAppointment && selectedApptSlot
+          ? `Appointment Booked (${source}) · ${apptDate} ${selectedApptSlot.start} Bay ${apptBay} · Attended by ${finalAttendedBy}`
+          : `New (${source}) · Attended by ${finalAttendedBy}`,
         createdAt: serverTimestamp(),
       });
 
@@ -575,40 +679,6 @@ export const AddLeadModal: React.FC<AddLeadModalProps> = ({
             )}
           </div>
 
-          {/* Attended By (signed-in user first, with option to add any other name) */}
-          <div className="space-y-1.5">
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Attended By
-            </label>
-            <select
-              value={attendedBy}
-              onChange={(e) => {
-                setAttendedBy(e.target.value);
-                if (e.target.value !== '__custom__') setCustomAttendedBy('');
-              }}
-              className="w-full min-h-[44px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-sm"
-            >
-              {advisorOptions.map((adv) => (
-                <option key={adv} value={adv}>
-                  {adv}
-                </option>
-              ))}
-              <option value="__custom__">+ Add / Enter Another Name...</option>
-            </select>
-            {attendedBy === '__custom__' && (
-              <input
-                type="text"
-                required
-                value={customAttendedBy}
-                onChange={(e) => setCustomAttendedBy(e.target.value)}
-                placeholder="Enter person's name (e.g. Rahul, Siddesh...)"
-                maxLength={80}
-                autoFocus
-                className="w-full min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
-              />
-            )}
-          </div>
-
           {/* Required: Service / Treatment Interested In (PDF + Catalog + Custom Add) */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
@@ -773,15 +843,15 @@ export const AddLeadModal: React.FC<AddLeadModalProps> = ({
             )}
           </div>
 
-          {/* Toggle Optional Car & Follow-up Fields */}
+          {/* Toggle Optional Car, Follow-up, Attended By & Appointment Fields */}
           <button
             type="button"
             onClick={() => setShowMore(!showMore)}
             className="text-xs font-semibold text-red-600 dark:text-red-400 hover:underline py-1"
           >
             {showMore
-              ? 'Hide optional car & follow-up fields'
-              : '+ Add discount, priority, follow-up, referral & notes'}
+              ? 'Hide optional car, follow-up & appointment fields'
+              : '+ Add attended by, book appointment, follow-up, car & notes'}
           </button>
 
           {showMore && (
@@ -881,22 +951,171 @@ export const AddLeadModal: React.FC<AddLeadModalProps> = ({
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs text-slate-600 dark:text-slate-400 mb-1">
-                  Referred By Customer
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label className="block text-xs text-slate-600 dark:text-slate-400">
+                    Attended By
+                  </label>
+                  <select
+                    value={attendedBy}
+                    onChange={(e) => {
+                      setAttendedBy(e.target.value);
+                      if (e.target.value !== '__custom__') setCustomAttendedBy('');
+                    }}
+                    className="w-full min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-sm"
+                  >
+                    {advisorOptions.map((adv) => (
+                      <option key={adv} value={adv}>
+                        {adv}
+                      </option>
+                    ))}
+                    <option value="__custom__">+ Add / Enter Another Name...</option>
+                  </select>
+                  {attendedBy === '__custom__' && (
+                    <input
+                      type="text"
+                      required
+                      value={customAttendedBy}
+                      onChange={(e) => setCustomAttendedBy(e.target.value)}
+                      placeholder="Enter person's name (e.g. Rahul, Siddesh...)"
+                      maxLength={80}
+                      autoFocus
+                      className="w-full min-h-[40px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+                    />
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-xs text-slate-600 dark:text-slate-400 mb-1.5">
+                    Referred By Customer
+                  </label>
+                  <select
+                    value={referredBy}
+                    onChange={(e) => setReferredBy(e.target.value)}
+                    className="w-full min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-sm"
+                  >
+                    <option value="">None</option>
+                    {referralNames.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Optional Direct Appointment Booking */}
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3 space-y-3">
+                <label className="flex items-center gap-2 text-xs font-semibold text-slate-900 dark:text-white cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={bookAppointment}
+                    onChange={(e) => setBookAppointment(e.target.checked)}
+                    className="rounded border-slate-300 text-red-600 focus:ring-red-600"
+                  />
+                  <CalendarCheck2 className="w-4 h-4 text-red-600 shrink-0" />
+                  <span>Book an Appointment directly for this lead</span>
                 </label>
-                <select
-                  value={referredBy}
-                  onChange={(e) => setReferredBy(e.target.value)}
-                  className="w-full min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-sm"
-                >
-                  <option value="">None</option>
-                  {referralNames.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
+
+                {bookAppointment && (
+                  <div className="space-y-2.5 pt-1 border-t border-slate-200 dark:border-slate-800">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <div>
+                        <label className="block text-[11px] text-slate-600 dark:text-slate-400 mb-1">
+                          Appointment Date *
+                        </label>
+                        <input
+                          type="date"
+                          required={bookAppointment}
+                          value={apptDate}
+                          onChange={(e) => setApptDate(e.target.value)}
+                          className="w-full min-h-[40px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] text-slate-600 dark:text-slate-400 mb-1">
+                          Time Slot *
+                        </label>
+                        <select
+                          value={apptSlotStart}
+                          onChange={(e) => setApptSlotStart(e.target.value)}
+                          className="w-full min-h-[40px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs"
+                        >
+                          {apptSlots.map((slot) => {
+                            const taken = slotBookings.some(
+                              (s) => s.date === apptDate && s.slotStart === slot.start && s.bay === apptBay
+                            );
+                            return (
+                              <option key={slot.start} value={slot.start}>
+                                {slot.start} – {slot.end} {taken ? '(Booked)' : ''}
+                              </option>
+                            );
+                          })}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] text-slate-600 dark:text-slate-400 mb-1">
+                          Bay *
+                        </label>
+                        <select
+                          value={apptBay}
+                          onChange={(e) => setApptBay(Number(e.target.value))}
+                          className="w-full min-h-[40px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs"
+                        >
+                          {bayNumbers.map((b) => {
+                            const taken = slotBookings.some(
+                              (s) => s.date === apptDate && s.slotStart === apptSlotStart && s.bay === b
+                            );
+                            return (
+                              <option key={b} value={b}>
+                                Bay {b} {taken ? '(Booked)' : ''}
+                              </option>
+                            );
+                          })}
+                        </select>
+                      </div>
+                    </div>
+
+                    {isSlotTaken ? (
+                      <p className="text-[11px] font-medium text-amber-700 dark:text-amber-400">
+                        Bay {apptBay} at {apptSlotStart} on {apptDate} is already booked. Pick another bay or time slot.
+                      </p>
+                    ) : (
+                      <p className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                        Bay {apptBay} at {apptSlotStart} on {apptDate} is available — stage will be set to Appointment Booked.
+                      </p>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="block text-[11px] text-slate-600 dark:text-slate-400 mb-1">
+                          Estimated Delivery Date
+                        </label>
+                        <input
+                          type="date"
+                          value={apptEstDelivery}
+                          onChange={(e) => setApptEstDelivery(e.target.value)}
+                          className="w-full min-h-[38px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-slate-600 dark:text-slate-400 mb-1">
+                          Appointment / Job Notes
+                        </label>
+                        <input
+                          type="text"
+                          value={apptNotes}
+                          onChange={(e) => setApptNotes(e.target.value)}
+                          placeholder="Vehicle drop-off time, special request..."
+                          maxLength={400}
+                          className="w-full min-h-[38px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div>
