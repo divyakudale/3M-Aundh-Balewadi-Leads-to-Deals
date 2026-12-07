@@ -7,6 +7,7 @@
       "properties": {
         "name": { "type": "string", "minLength": 1, "maxLength": 100 },
         "email": { "type": "string", "format": "email", "maxLength": 150 },
+        "phone": { "type": "string", "maxLength": 10 },
         "role": { "type": "string", "enum": ["owner", "co_owner", "admin", "manager", "staff"] },
         "active": { "type": "boolean" },
         "language": { "type": "string", "enum": ["en", "hi", "mr"] },
@@ -21,6 +22,7 @@
       "properties": {
         "name": { "type": "string", "minLength": 1, "maxLength": 100 },
         "email": { "type": "string", "format": "email", "maxLength": 150 },
+        "phone": { "type": "string", "maxLength": 10 },
         "role": { "type": "string", "enum": ["owner", "co_owner", "admin", "manager", "staff"] },
         "active": { "type": "boolean" },
         "invitedBy": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
@@ -30,10 +32,11 @@
     },
     "TeamMember": {
       "title": "TeamMember",
-      "description": "Non-PII directory entry for lead assignment dropdowns.",
+      "description": "Directory entry for lead assignment and appointment booker pickers.",
       "type": "object",
       "properties": {
         "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "phone": { "type": "string", "maxLength": 10 },
         "role": { "type": "string", "enum": ["owner", "co_owner", "admin", "manager", "staff"] },
         "active": { "type": "boolean" }
       },
@@ -45,8 +48,8 @@
       "type": "object",
       "properties": {
         "name": { "type": "string", "minLength": 1, "maxLength": 120 },
-        "phone": { "type": "string", "pattern": "^[0-9]{10}$", "minLength": 10, "maxLength": 10 },
-        "whatsapp": { "type": "string", "pattern": "^[0-9]{10}$", "minLength": 10, "maxLength": 10 },
+        "phone": { "type": "string", "pattern": "^(|[0-9]{10})$", "maxLength": 10 },
+        "whatsapp": { "type": "string", "pattern": "^(|[0-9]{10})$", "maxLength": 10 },
         "car": { "type": "object" },
         "service": { "type": "string", "minLength": 1, "maxLength": 250 },
         "packageId": { "type": "string", "maxLength": 128 },
@@ -135,21 +138,32 @@
     },
     "Appointment": {
       "title": "Appointment",
-      "description": "Bay booking and vehicle intake checklist.",
+      "description": "Calendar appointment for leads, existing customers, or walk-in visitors with vehicle intake checklist.",
       "type": "object",
       "properties": {
-        "leadId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "leadId": { "type": "string", "maxLength": 128 },
         "customerId": { "type": "string", "maxLength": 128 },
+        "customerSource": { "type": "string", "enum": ["lead", "customer", "walkin"] },
         "leadName": { "type": "string", "maxLength": 120 },
         "leadPhone": { "type": "string", "maxLength": 15 },
+        "carLabel": { "type": "string", "maxLength": 120 },
         "date": { "type": "string", "maxLength": 20 },
         "slotStart": { "type": "string", "maxLength": 10 },
         "slotEnd": { "type": "string", "maxLength": 10 },
         "bay": { "type": "number" },
-        "service": { "type": "string", "maxLength": 120 },
+        "service": { "type": "string", "maxLength": 200 },
         "carNotes": { "type": "string", "maxLength": 400 },
-        "status": { "type": "string", "enum": ["Scheduled", "Completed", "Cancelled", "No-show"] },
+        "amountFinalized": { "type": "number" },
+        "bookedBy": { "type": "string", "maxLength": 80 },
+        "bookedByUid": { "type": "string", "maxLength": 128 },
+        "bookedByPhone": { "type": "string", "maxLength": 15 },
+        "status": { "type": "string", "enum": ["Scheduled", "Done", "Completed", "Postponed", "Preponed", "Cancelled", "No-show"] },
         "jobStatus": { "type": "string", "enum": ["Not started", "In progress", "Ready", "Delivered"] },
+        "previousDate": { "type": "string", "maxLength": 20 },
+        "previousSlotStart": { "type": "string", "maxLength": 10 },
+        "rescheduleReason": { "type": "string", "maxLength": 250 },
+        "reminderCustomerSentAt": { "type": "string", "maxLength": 40 },
+        "reminderBookerSentAt": { "type": "string", "maxLength": 40 },
         "estimatedDelivery": { "type": "string", "maxLength": 30 },
         "checklist": { "type": "object" },
         "photos": { "type": "array" },
@@ -157,7 +171,7 @@
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["leadId", "date", "slotStart", "slotEnd", "bay", "service", "status", "jobStatus", "createdBy", "createdAt", "updatedAt"]
+      "required": ["status", "jobStatus", "createdBy", "createdAt", "updatedAt"]
     },
     "SlotBooking": {
       "title": "SlotBooking",
@@ -224,7 +238,7 @@
       "type": "object",
       "properties": {
         "name": { "type": "string", "minLength": 1, "maxLength": 120 },
-        "phone": { "type": "string", "pattern": "^[0-9]{10}$", "minLength": 10, "maxLength": 10 },
+        "phone": { "type": "string", "pattern": "^(|[0-9]{10})$", "maxLength": 10 },
         "birthday": { "type": "string", "maxLength": 20 },
         "cars": { "type": "array" },
         "createdFromLeadId": { "type": "string", "maxLength": 128 },

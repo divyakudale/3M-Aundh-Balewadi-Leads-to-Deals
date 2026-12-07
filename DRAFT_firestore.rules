@@ -75,9 +75,10 @@ service cloud.firestore {
     // ---------------------------------------------------------
     function isValidUser(data) {
       return data.keys().hasAll(['name', 'email', 'role', 'active', 'language', 'createdAt'])
-        && data.keys().hasOnly(['name', 'email', 'role', 'active', 'language', 'createdAt'])
+        && data.keys().hasOnly(['name', 'email', 'phone', 'role', 'active', 'language', 'createdAt'])
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 150
+        && (!('phone' in data) || data.phone == '' || isValidPhone10(data.phone))
         && data.role in ['owner', 'co_owner', 'admin', 'manager', 'staff']
         && data.active is bool
         && data.language in ['en', 'hi', 'mr']
@@ -90,9 +91,10 @@ service cloud.firestore {
 
     function isValidStaffInvite(data) {
       return data.keys().hasAll(['name', 'email', 'role', 'active', 'invitedBy', 'createdAt'])
-        && data.keys().hasOnly(['name', 'email', 'role', 'active', 'invitedBy', 'createdAt'])
+        && data.keys().hasOnly(['name', 'email', 'phone', 'role', 'active', 'invitedBy', 'createdAt'])
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 150
+        && (!('phone' in data) || data.phone == '' || isValidPhone10(data.phone))
         && data.role in ['owner', 'co_owner', 'admin', 'manager', 'staff']
         && data.active is bool
         && isValidId(data.invitedBy)
@@ -101,8 +103,9 @@ service cloud.firestore {
 
     function isValidTeamMember(data) {
       return data.keys().hasAll(['name', 'role', 'active'])
-        && data.keys().hasOnly(['name', 'role', 'active'])
+        && data.keys().hasOnly(['name', 'phone', 'role', 'active'])
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && (!('phone' in data) || data.phone == '' || isValidPhone10(data.phone))
         && data.role in ['owner', 'co_owner', 'admin', 'manager', 'staff']
         && data.active is bool;
     }
@@ -122,8 +125,8 @@ service cloud.firestore {
           'lostReason', 'referredBy', 'customerId', 'deleted', 'notes'
         ])
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
-        && isValidPhone10(data.phone)
-        && (!('whatsapp' in data) || isValidPhone10(data.whatsapp))
+        && (data.phone == '' || isValidPhone10(data.phone))
+        && (!('whatsapp' in data) || data.whatsapp == '' || isValidPhone10(data.whatsapp))
         && (!('car' in data) || (
           data.car is map
           && data.car.keys().hasOnly(['make', 'model', 'segment'])
@@ -214,26 +217,40 @@ service cloud.firestore {
 
     function isValidAppointment(data) {
       return data.keys().hasAll([
-          'leadId', 'date', 'slotStart', 'slotEnd', 'bay', 'service',
+          'date', 'slotStart', 'service',
           'status', 'jobStatus', 'createdBy', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'leadId', 'customerId', 'leadName', 'leadPhone', 'date', 'slotStart',
-          'slotEnd', 'bay', 'service', 'carNotes', 'status', 'jobStatus',
+          'leadId', 'customerId', 'customerSource', 'leadName', 'leadPhone', 'carLabel',
+          'date', 'slotStart', 'slotEnd', 'bay', 'service', 'carNotes', 'amountFinalized',
+          'bookedBy', 'bookedByUid', 'bookedByPhone', 'status', 'jobStatus',
+          'previousDate', 'previousSlotStart', 'rescheduleReason',
+          'reminderCustomerSentAt', 'reminderBookerSentAt',
           'estimatedDelivery', 'checklist', 'photos', 'createdBy', 'createdAt', 'updatedAt'
         ])
-        && isValidId(data.leadId)
-        && (!('customerId' in data) || (data.customerId is string && data.customerId.size() <= 128))
+        && (!('leadId' in data) || data.leadId == '' || isValidId(data.leadId))
+        && (!('customerId' in data) || data.customerId == '' || (data.customerId is string && data.customerId.size() <= 128))
+        && (!('customerSource' in data) || (data.customerSource in ['lead', 'customer', 'walkin']))
         && (!('leadName' in data) || (data.leadName is string && data.leadName.size() <= 120))
         && (!('leadPhone' in data) || (data.leadPhone is string && data.leadPhone.size() <= 15))
-        && data.date is string && data.date.size() >= 8 && data.date.size() <= 20
-        && data.slotStart is string && data.slotStart.size() >= 4 && data.slotStart.size() <= 10
-        && data.slotEnd is string && data.slotEnd.size() >= 4 && data.slotEnd.size() <= 10
-        && data.bay is number && data.bay >= 1 && data.bay <= 20
-        && data['service'] is string && data['service'].size() >= 1 && data['service'].size() <= 120
+        && (!('carLabel' in data) || (data.carLabel is string && data.carLabel.size() <= 120))
+        && data.date is string && data.date.size() <= 20
+        && data.slotStart is string && data.slotStart.size() <= 10
+        && (!('slotEnd' in data) || data.slotEnd == '' || (data.slotEnd is string && data.slotEnd.size() <= 10))
+        && (!('bay' in data) || (data.bay is number && data.bay >= 1 && data.bay <= 20))
+        && data['service'] is string && data['service'].size() <= 200
         && (!('carNotes' in data) || (data.carNotes is string && data.carNotes.size() <= 400))
-        && data.status in ['Scheduled', 'Completed', 'Cancelled', 'No-show']
+        && (!('amountFinalized' in data) || (data.amountFinalized is number && data.amountFinalized >= 0 && data.amountFinalized <= 100000000))
+        && (!('bookedBy' in data) || (data.bookedBy is string && data.bookedBy.size() <= 80))
+        && (!('bookedByUid' in data) || (data.bookedByUid is string && data.bookedByUid.size() <= 128))
+        && (!('bookedByPhone' in data) || data.bookedByPhone == '' || isValidPhone10(data.bookedByPhone))
+        && data.status in ['Scheduled', 'Done', 'Completed', 'Postponed', 'Preponed', 'Cancelled', 'No-show']
         && data.jobStatus in ['Not started', 'In progress', 'Ready', 'Delivered']
+        && (!('previousDate' in data) || (data.previousDate is string && data.previousDate.size() <= 20))
+        && (!('previousSlotStart' in data) || (data.previousSlotStart is string && data.previousSlotStart.size() <= 10))
+        && (!('rescheduleReason' in data) || (data.rescheduleReason is string && data.rescheduleReason.size() <= 250))
+        && (!('reminderCustomerSentAt' in data) || (data.reminderCustomerSentAt is string && data.reminderCustomerSentAt.size() <= 40))
+        && (!('reminderBookerSentAt' in data) || (data.reminderBookerSentAt is string && data.reminderBookerSentAt.size() <= 40))
         && (!('estimatedDelivery' in data) || (data.estimatedDelivery is string && data.estimatedDelivery.size() <= 30))
         && (!('checklist' in data) || data.checklist is map)
         && (!('photos' in data) || (
@@ -309,7 +326,7 @@ service cloud.firestore {
       return data.keys().hasAll(['name', 'phone', 'cars', 'totalSpent', 'createdAt', 'updatedAt', 'deleted'])
         && data.keys().hasOnly(['name', 'phone', 'birthday', 'cars', 'createdFromLeadId', 'referredBy', 'totalSpent', 'createdAt', 'updatedAt', 'deleted'])
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
-        && isValidPhone10(data.phone)
+        && (data.phone == '' || isValidPhone10(data.phone))
         && (!('birthday' in data) || (data.birthday is string && data.birthday.size() <= 20))
         && data.cars is list && data.cars.size() <= 20 && (data.cars.size() == 0 || data.cars[0] is map)
         && (!('createdFromLeadId' in data) || (data.createdFromLeadId is string && data.createdFromLeadId.size() <= 128))
@@ -459,7 +476,7 @@ service cloud.firestore {
         && (
           isAdminOrOwner() ||
           (isBootstrapAdmin() && isSelf(userId) && incoming().role == 'admin' && incoming().active == true) ||
-          (isSelf(userId) && isActiveUser() && incoming().diff(existing()).affectedKeys().hasOnly(['language']))
+          (isSelf(userId) && isActiveUser() && incoming().diff(existing()).affectedKeys().hasOnly(['language', 'phone']))
         );
       allow delete: if isValidId(userId) && isAdminOrOwner();
     }
@@ -618,7 +635,7 @@ service cloud.firestore {
         && incoming().createdBy == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && exists(/databases/$(database)/documents/leads/$(incoming().leadId));
+        && (!('leadId' in incoming()) || incoming().leadId == '' || exists(/databases/$(database)/documents/leads/$(incoming().leadId)));
       allow update: if isValidId(appointmentId)
         && isValidAppointment(incoming())
         && incoming().createdBy == existing().createdBy
@@ -630,11 +647,17 @@ service cloud.firestore {
             isActiveUser()
             && existing().createdBy == request.auth.uid
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'status', 'jobStatus', 'estimatedDelivery', 'checklist', 'photos', 'carNotes', 'updatedAt'
+              'leadName', 'leadPhone', 'carLabel', 'date', 'slotStart', 'slotEnd',
+              'service', 'carNotes', 'amountFinalized', 'bookedBy', 'bookedByUid', 'bookedByPhone',
+              'status', 'jobStatus', 'previousDate', 'previousSlotStart', 'rescheduleReason',
+              'reminderCustomerSentAt', 'reminderBookerSentAt',
+              'estimatedDelivery', 'checklist', 'photos', 'updatedAt'
             ])
           )
         );
-      allow delete: if isValidId(appointmentId) && isAdminOrOwner();
+      allow delete: if isValidId(appointmentId) && (
+        isOwnerOrManager() || (isActiveUser() && existing().createdBy == request.auth.uid)
+      );
     }
 
     // Non-PII Slot Locks (prevents double booking across bays)

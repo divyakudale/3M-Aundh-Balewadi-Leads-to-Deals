@@ -186,6 +186,22 @@ export const OwnerDashboardPage: React.FC<OwnerDashboardPageProps> = ({
         Detail: `${lead.name} (${lead.phone}) — Reason: ${lead.lostReason || 'Unspecified'}`,
         Amount_INR: 0,
       })),
+      ...report.appointmentsToday.map((a) => ({
+        Section: 'Appointment Today',
+        Date: a.date || report.date,
+        Person: a.bookedBy || '',
+        Detail: `${a.leadName || 'Customer'} (${a.leadPhone || ''}) — ${a.carLabel || ''} · ${a.service || ''} [${a.status}] ${a.slotStart || ''}`,
+        Amount_INR: a.amountFinalized || 0,
+      })),
+      ...report.appointmentsBookedToday
+        .filter((a) => a.date !== report.date)
+        .map((a) => ({
+          Section: 'Appointment Booked Today (Upcoming)',
+          Date: a.date || '',
+          Person: a.bookedBy || '',
+          Detail: `${a.leadName || 'Customer'} (${a.leadPhone || ''}) — ${a.carLabel || ''} · ${a.service || ''} [${a.status}] ${a.slotStart || ''}`,
+          Amount_INR: a.amountFinalized || 0,
+        })),
     ];
 
     if (rows.length === 0) {
@@ -283,7 +299,7 @@ export const OwnerDashboardPage: React.FC<OwnerDashboardPageProps> = ({
               )}
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-300">
-              Compiles daily leads, follow-ups, deals closed &amp; team activity and opens WhatsApp to your Owner number at <strong>6:00 PM</strong> while the CRM is active.
+              Compiles daily leads, follow-ups, appointments, deals closed &amp; team activity and opens WhatsApp to your Owner number at <strong>6:00 PM</strong> while the CRM is active.
               {ownerReportConfig.lastSentDate === today && ownerReportConfig.lastSentAt && (
                 <span className="ml-1 text-emerald-700 dark:text-emerald-300 font-medium">
                   Last triggered: {formatFullDateTime(ownerReportConfig.lastSentAt)}
@@ -494,6 +510,7 @@ export const OwnerDashboardPage: React.FC<OwnerDashboardPageProps> = ({
                 <th className="py-2 px-2 text-right">Total</th>
                 <th className="py-2 px-2 text-right">New Leads</th>
                 <th className="py-2 px-2 text-right">Follow-Ups</th>
+                <th className="py-2 px-2 text-right">Appts</th>
                 <th className="py-2 px-2 text-right">Calls</th>
                 <th className="py-2 px-2 text-right">WhatsApp</th>
                 <th className="py-2 px-2 text-right">Quotes</th>
@@ -504,7 +521,7 @@ export const OwnerDashboardPage: React.FC<OwnerDashboardPageProps> = ({
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {report.teamActivity.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-5 text-center text-slate-400">
+                  <td colSpan={10} className="py-5 text-center text-slate-400">
                     No staff or owner actions logged on {formatShortDate(selectedDate)}.
                   </td>
                 </tr>
@@ -525,6 +542,7 @@ export const OwnerDashboardPage: React.FC<OwnerDashboardPageProps> = ({
                     <td className="py-2.5 px-2 text-right font-mono font-bold">{m.totalActions}</td>
                     <td className="py-2.5 px-2 text-right font-mono">{m.leadsCreated}</td>
                     <td className="py-2.5 px-2 text-right font-mono text-emerald-600">{m.followUpsLogged}</td>
+                    <td className="py-2.5 px-2 text-right font-mono text-sky-600">{m.appointmentsHandled}</td>
                     <td className="py-2.5 px-2 text-right font-mono">{m.callsMade}</td>
                     <td className="py-2.5 px-2 text-right font-mono">{m.whatsappSent}</td>
                     <td className="py-2.5 px-2 text-right font-mono">{m.quotesHandled}</td>
@@ -619,7 +637,7 @@ export const OwnerDashboardPage: React.FC<OwnerDashboardPageProps> = ({
             },
             {
               id: 'money',
-              label: `Quotes, Bays & Payments (${report.paymentsToday.length})`,
+              label: `Appointments, Quotes & Payments (${report.appointmentsToday.length + report.paymentsToday.length})`,
             },
           ].map((t) => (
             <button
@@ -883,20 +901,60 @@ export const OwnerDashboardPage: React.FC<OwnerDashboardPageProps> = ({
               )}
             </div>
 
-            <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-3.5 space-y-2">
+            <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-3.5 space-y-2.5">
               <h3 className="font-bold uppercase text-slate-500">
-                Bay Appointments ({report.appointmentsToday.length})
+                Appointments ({report.appointmentsToday.length} Today · {report.appointmentsBookedToday.length} Booked · {report.appointmentsTomorrow.length} Tomorrow)
               </h3>
-              {report.appointmentsToday.length === 0 ? (
-                <p className="text-slate-400">No bay bookings for this date.</p>
+              {report.appointmentsToday.length === 0 &&
+              report.appointmentsBookedToday.length === 0 &&
+              report.appointmentsTomorrow.length === 0 ? (
+                <p className="text-slate-400">No appointments for this date or tomorrow.</p>
               ) : (
-                <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {report.appointmentsToday.map((a) => (
-                    <div key={a.id} className="py-1.5">
-                      <div className="font-semibold">{a.leadName || 'Vehicle'} · Bay {a.bay} ({a.slotStart})</div>
-                      <div className="text-slate-500">{a.service} · {a.status} / {a.jobStatus}</div>
+                <div className="space-y-2.5">
+                  {report.appointmentsToday.length > 0 && (
+                    <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {report.appointmentsToday.map((a) => (
+                        <div key={a.id} className="py-1.5">
+                          <div className="font-semibold">
+                            {a.leadName || 'Customer'}
+                            {a.carLabel ? ` (${a.carLabel})` : ''} · {a.slotStart || 'Time TBD'}
+                          </div>
+                          <div className="text-slate-500">
+                            {a.service || 'Service TBD'} · {a.status}
+                            {a.amountFinalized ? ` · ${formatINR(a.amountFinalized)}` : ''}
+                            {a.bookedBy ? ` · Booked by ${a.bookedBy}` : ''}
+                          </div>
+                        </div>
+                      ))}
                     </div>
-                  ))}
+                  )}
+                  {report.appointmentsBookedToday.filter((a) => a.date !== selectedDate).length > 0 && (
+                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+                      <div className="text-[11px] font-bold uppercase text-slate-400 mb-1">
+                        Booked Today for Upcoming Dates
+                      </div>
+                      {report.appointmentsBookedToday
+                        .filter((a) => a.date !== selectedDate)
+                        .map((a) => (
+                          <div key={a.id} className="py-1 text-slate-600 dark:text-slate-300">
+                            <strong>{a.leadName || 'Customer'}</strong> — {formatShortDate(a.date)} {a.slotStart || ''} · {a.service || 'Service TBD'}
+                          </div>
+                        ))}
+                    </div>
+                  )}
+                  {report.appointmentsTomorrow.length > 0 && (
+                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+                      <div className="text-[11px] font-bold uppercase text-sky-600 dark:text-sky-400 mb-1">
+                        Tomorrow&rsquo;s Schedule ({report.appointmentsTomorrow.length})
+                      </div>
+                      {report.appointmentsTomorrow.map((a) => (
+                        <div key={a.id} className="py-1 text-slate-600 dark:text-slate-300">
+                          <strong>{a.slotStart || 'TBD'}</strong> · {a.leadName || 'Customer'}
+                          {a.carLabel ? ` (${a.carLabel})` : ''} · {a.service || 'Service TBD'}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

@@ -25,7 +25,7 @@ export const SummaryBanner: React.FC<SummaryBannerProps> = ({
   const todayCount = activeLeads.filter((l) => l.nextFollowUp === today).length;
   const overdueCount = activeLeads.filter((l) => (l.nextFollowUp || '') < today).length;
   const tomorrowAppts = appointments.filter(
-    (a) => a.date === tomorrow && a.status === 'Scheduled'
+    (a) => a.date === tomorrow && (a.status === 'Scheduled' || a.status === 'Postponed' || a.status === 'Preponed')
   ).length;
   const pendingPublic = canViewAllLeads(profile?.role) ? publicLeads.length : 0;
 

@@ -328,8 +328,8 @@ export const CRMProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     // Appointments
     const apptQ = viewAll
-      ? query(collection(db, 'appointments'), limit(250))
-      : query(collection(db, 'appointments'), where('createdBy', '==', profile.uid), limit(250));
+      ? query(collection(db, 'appointments'), limit(400))
+      : query(collection(db, 'appointments'), where('createdBy', '==', profile.uid), limit(400));
     unsubs.push(
       onSnapshot(
         apptQ,

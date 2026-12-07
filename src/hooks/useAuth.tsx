@@ -110,9 +110,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const inviteSnap = await getDoc(doc(db, 'staffInvites', inviteEmail));
           if (inviteSnap.exists() && inviteSnap.data().active === true) {
             const inv = inviteSnap.data();
+            const invPhone = typeof inv.phone === 'string' ? inv.phone : '';
             const claimedProfile: Omit<UserProfile, 'uid'> = {
               name: String(inv.name || user.displayName || inviteEmail.split('@')[0]),
               email: inviteEmail,
+              ...(invPhone ? { phone: invPhone } : {}),
               role: inv.role,
               active: true,
               language: 'en',
@@ -121,6 +123,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             await setDoc(userRef, claimedProfile);
             await setDoc(doc(db, 'team', user.uid), {
               name: claimedProfile.name,
+              ...(invPhone ? { phone: invPhone } : {}),
               role: claimedProfile.role,
               active: true,
             });

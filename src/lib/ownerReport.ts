@@ -1,4 +1,4 @@
-import { formatINR, formatShortDate, timestampToIso, toIsoDate } from './utils';
+import { addDaysIso, formatINR, formatShortDate, timestampToIso, toIsoDate } from './utils';
 import type {
   ActivityLog,
   Appointment,
@@ -26,6 +26,7 @@ export interface TeamActionSummary {
   whatsappSent: number;
   quotesHandled: number;
   paymentsRecorded: number;
+  appointmentsHandled: number;
   stageUpdates: number;
   otherActions: number;
   logs: ActivityLog[];
@@ -49,6 +50,11 @@ export interface OwnerDailyReport {
   quotationsAcceptedToday: Quotation[];
   appointmentsToday: Appointment[];
   appointmentsCompletedToday: Appointment[];
+  appointmentsScheduledToday: Appointment[];
+  appointmentsCancelledToday: Appointment[];
+  appointmentsBookedToday: Appointment[];
+  appointmentsTomorrow: Appointment[];
+  appointmentsTodayAmount: number;
   paymentsToday: Payment[];
   paymentsTotalToday: number;
   paymentsByMode: { mode: string; amount: number }[];
@@ -102,6 +108,7 @@ export function buildOwnerDailyReport(
   }
 ): OwnerDailyReport {
   const { leads, appointments, quotations, payments, activityLogs } = data;
+  const nextDate = addDaysIso(1, targetDate);
 
   // 1. New leads created on targetDate
   const newLeads = leads.filter((l) => {
@@ -192,10 +199,34 @@ export function buildOwnerDailyReport(
     (q) => q.status === 'Accepted' && toLocalDateKey(q.updatedAt) === targetDate
   );
 
-  const appointmentsToday = appointments.filter((a) => a.date === targetDate);
+  const appointmentsToday = appointments
+    .filter((a) => a.date === targetDate)
+    .sort((a, b) => (a.slotStart || '').localeCompare(b.slotStart || ''));
   const appointmentsCompletedToday = appointmentsToday.filter(
-    (a) => a.status === 'Completed' || a.jobStatus === 'Delivered' || a.jobStatus === 'Ready'
+    (a) => a.status === 'Done' || a.status === 'Completed' || a.jobStatus === 'Delivered' || a.jobStatus === 'Ready'
   );
+  const appointmentsCancelledToday = appointmentsToday.filter(
+    (a) => a.status === 'Cancelled' || a.status === 'No-show'
+  );
+  const appointmentsScheduledToday = appointmentsToday.filter(
+    (a) =>
+      a.status === 'Scheduled' ||
+      a.status === 'Postponed' ||
+      a.status === 'Preponed'
+  );
+  const appointmentsBookedToday = appointments
+    .filter((a) => toLocalDateKey(a.createdAt) === targetDate)
+    .sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.slotStart || '').localeCompare(b.slotStart || ''));
+  const appointmentsTomorrow = appointments
+    .filter(
+      (a) =>
+        a.date === nextDate &&
+        (a.status === 'Scheduled' || a.status === 'Postponed' || a.status === 'Preponed')
+    )
+    .sort((a, b) => (a.slotStart || '').localeCompare(b.slotStart || ''));
+  const appointmentsTodayAmount = appointmentsToday
+    .filter((a) => a.status !== 'Cancelled' && a.status !== 'No-show')
+    .reduce((sum, a) => sum + (Number(a.amountFinalized) || 0), 0);
 
   const paymentsToday = payments.filter((p) => toLocalDateKey(p.at) === targetDate);
   const paymentsTotalToday = paymentsToday.reduce((s, p) => s + (Number(p.amount) || 0), 0);
@@ -225,6 +256,7 @@ export function buildOwnerDailyReport(
       whatsappSent: 0,
       quotesHandled: 0,
       paymentsRecorded: 0,
+      appointmentsHandled: 0,
       stageUpdates: 0,
       otherActions: 0,
       logs: [],
@@ -238,6 +270,7 @@ export function buildOwnerDailyReport(
     else if (act === 'whatsapp_sent') cur.whatsappSent += 1;
     else if (act.startsWith('quotation')) cur.quotesHandled += 1;
     else if (act === 'payment') cur.paymentsRecorded += 1;
+    else if (act === 'book_appointment' || act.startsWith('appointment_')) cur.appointmentsHandled += 1;
     else if (act === 'stage_change' || act === 'priority_change') cur.stageUpdates += 1;
     else cur.otherActions += 1;
 
@@ -265,6 +298,11 @@ export function buildOwnerDailyReport(
     quotationsAcceptedToday,
     appointmentsToday,
     appointmentsCompletedToday,
+    appointmentsScheduledToday,
+    appointmentsCancelledToday,
+    appointmentsBookedToday,
+    appointmentsTomorrow,
+    appointmentsTodayAmount,
     paymentsToday,
     paymentsTotalToday,
     paymentsByMode,
@@ -278,11 +316,24 @@ export function buildOwnerDailyReport(
   };
 }
 
+function formatApptSummaryLine(a: Appointment, includeDate = false): string {
+  const when = includeDate
+    ? `${a.date ? formatShortDate(a.date) : 'Date TBD'} ${a.slotStart || 'Time TBD'}`
+    : a.slotStart || 'Time TBD';
+  const name = a.leadName || 'Customer';
+  const car = a.carLabel ? ` (${a.carLabel})` : '';
+  const svc = a.service ? ` — ${a.service.slice(0, 28)}` : '';
+  const amt = a.amountFinalized && a.amountFinalized > 0 ? ` · ${formatINR(a.amountFinalized)}` : '';
+  const by = a.bookedBy ? ` · By ${a.bookedBy}` : '';
+  return `  - ${when} · ${name}${car}${svc} [${a.status}]${amt}${by}`;
+}
+
 export function formatOwnerDailyWhatsAppMessage(
   report: OwnerDailyReport,
   studioName = '3M Car Care Studio · Aundh Balewadi'
 ): string {
   const dateLabel = formatShortDate(report.date);
+  const tomorrowLabel = formatShortDate(addDaysIso(1, report.date));
   const lines: string[] = [
     `*${studioName}*`,
     `*6:00 PM Daily Owner Report — ${dateLabel} (${report.date})*`,
@@ -340,11 +391,48 @@ export function formatOwnerDailyWhatsAppMessage(
     `• Payments Collected Today: *${formatINR(report.paymentsTotalToday)}* (${report.paymentsToday.length} txns)`
   );
   lines.push(
-    `• Quotations Sent: *${report.quotationsSentToday.length}* | Appointments Today: *${report.appointmentsToday.length}*`
+    `• Quotations Sent: *${report.quotationsSentToday.length}*`
   );
 
   lines.push('');
-  lines.push(`*4. TEAM ACTIVITY (WHO DID WHAT TODAY)*`);
+  lines.push(`*4. APPOINTMENTS REPORT*`);
+  lines.push(
+    `• Today (${dateLabel}): *${report.appointmentsToday.length}* (Done: ${report.appointmentsCompletedToday.length}, Active/Scheduled: ${report.appointmentsScheduledToday.length}, Cancelled/No-show: ${report.appointmentsCancelledToday.length})`
+  );
+  if (report.appointmentsTodayAmount > 0) {
+    lines.push(`• Today's Finalized Appointment Value: *${formatINR(report.appointmentsTodayAmount)}*`);
+  }
+  if (report.appointmentsToday.length > 0) {
+    for (const a of report.appointmentsToday.slice(0, 8)) {
+      lines.push(formatApptSummaryLine(a, false));
+    }
+    if (report.appointmentsToday.length > 8) {
+      lines.push(`  +${report.appointmentsToday.length - 8} more today`);
+    }
+  }
+  lines.push(`• Newly Booked Today: *${report.appointmentsBookedToday.length}*`);
+  if (report.appointmentsBookedToday.length > 0) {
+    for (const a of report.appointmentsBookedToday.slice(0, 5)) {
+      lines.push(formatApptSummaryLine(a, true));
+    }
+    if (report.appointmentsBookedToday.length > 5) {
+      lines.push(`  +${report.appointmentsBookedToday.length - 5} more booked today`);
+    }
+  }
+  lines.push(
+    `• Tomorrow (${tomorrowLabel}) Upcoming: *${report.appointmentsTomorrow.length}*`
+  );
+  if (report.appointmentsTomorrow.length > 0) {
+    for (const a of report.appointmentsTomorrow.slice(0, 6)) {
+      lines.push(formatApptSummaryLine(a, false));
+    }
+    if (report.appointmentsTomorrow.length > 6) {
+      lines.push(`  +${report.appointmentsTomorrow.length - 6} more tomorrow`);
+    }
+  }
+
+  lines.push('');
+  lines.push(`*5. TEAM ACTIVITY (WHO DID WHAT TODAY)*`);
   if (report.teamActivity.length === 0) {
     lines.push(`• No team activity logged yet today.`);
   } else {
@@ -352,6 +440,7 @@ export function formatOwnerDailyWhatsAppMessage(
       const parts: string[] = [];
       if (member.leadsCreated) parts.push(`${member.leadsCreated} leads`);
       if (member.followUpsLogged) parts.push(`${member.followUpsLogged} follow-ups`);
+      if (member.appointmentsHandled) parts.push(`${member.appointmentsHandled} appts`);
       if (member.callsMade) parts.push(`${member.callsMade} calls`);
       if (member.whatsappSent) parts.push(`${member.whatsappSent} WA`);
       if (member.quotesHandled) parts.push(`${member.quotesHandled} quotes`);

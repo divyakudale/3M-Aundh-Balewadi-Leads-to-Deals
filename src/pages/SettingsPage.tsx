@@ -65,14 +65,16 @@ export const SettingsPage: React.FC = () => {
 
   // Team management & Google invites
   const [usersList, setUsersList] = useState<UserProfile[]>([]);
-  const [invitesList, setInvitesList] = useState<{ id: string; name: string; email: string; role: UserRole; active: boolean }[]>([]);
+  const [invitesList, setInvitesList] = useState<{ id: string; name: string; email: string; phone?: string; role: UserRole; active: boolean }[]>([]);
   const [inviteName, setInviteName] = useState('');
   const [inviteEmail, setInviteEmail] = useState('');
+  const [invitePhone, setInvitePhone] = useState('');
   const [inviteRole, setInviteRole] = useState<UserRole>('staff');
   const [inviteMsg, setInviteMsg] = useState('');
 
   const [newName, setNewName] = useState('');
   const [newEmail, setNewEmail] = useState('');
+  const [newPhone, setNewPhone] = useState('');
   const [newPass, setNewPass] = useState('');
   const [newRole, setNewRole] = useState<UserRole>('staff');
   const [teamMsg, setTeamMsg] = useState('');
@@ -80,9 +82,11 @@ export const SettingsPage: React.FC = () => {
   // Inline edit / delete state for team & invites
   const [editingUserUid, setEditingUserUid] = useState<string | null>(null);
   const [editingUserName, setEditingUserName] = useState('');
+  const [editingUserPhone, setEditingUserPhone] = useState('');
   const [confirmDeleteUid, setConfirmDeleteUid] = useState<string | null>(null);
   const [editingInviteId, setEditingInviteId] = useState<string | null>(null);
   const [editingInviteName, setEditingInviteName] = useState('');
+  const [editingInvitePhone, setEditingInvitePhone] = useState('');
   const [editingInviteRole, setEditingInviteRole] = useState<UserRole>('staff');
 
   // Trash & Activity
@@ -117,8 +121,8 @@ export const SettingsPage: React.FC = () => {
       uSnap.forEach((d) => uList.push({ uid: d.id, ...(d.data() as Omit<UserProfile, 'uid'>) }));
       setUsersList(uList);
 
-      const iList: { id: string; name: string; email: string; role: UserRole; active: boolean }[] = [];
-      iSnap.forEach((d) => iList.push({ id: d.id, ...(d.data() as { name: string; email: string; role: UserRole; active: boolean }) }));
+      const iList: { id: string; name: string; email: string; phone?: string; role: UserRole; active: boolean }[] = [];
+      iSnap.forEach((d) => iList.push({ id: d.id, ...(d.data() as { name: string; email: string; phone?: string; role: UserRole; active: boolean }) }));
       setInvitesList(iList);
 
       const tList: TrashItem[] = [];
@@ -307,8 +311,13 @@ export const SettingsPage: React.FC = () => {
     if (!profile) return;
     setInviteMsg('');
     const emailLower = inviteEmail.trim().toLowerCase();
+    const phone10 = invitePhone.trim() ? cleanPhone10(invitePhone) : '';
     if (!inviteName.trim() || !emailLower.includes('@')) {
       setInviteMsg('Enter a valid name and Google email address.');
+      return;
+    }
+    if (invitePhone.trim() && !isValidPhone10(phone10)) {
+      setInviteMsg('Enter a valid 10-digit WhatsApp number or leave it blank.');
       return;
     }
     try {
@@ -317,6 +326,7 @@ export const SettingsPage: React.FC = () => {
       if (existingInvite.exists()) {
         await updateDoc(inviteRef, {
           name: inviteName.trim(),
+          phone: phone10,
           role: inviteRole,
           active: true,
         });
@@ -324,6 +334,7 @@ export const SettingsPage: React.FC = () => {
         await setDoc(inviteRef, {
           name: inviteName.trim(),
           email: emailLower,
+          ...(phone10 ? { phone: phone10 } : {}),
           role: inviteRole,
           active: true,
           invitedBy: profile.uid,
@@ -340,6 +351,7 @@ export const SettingsPage: React.FC = () => {
       });
       setInviteName('');
       setInviteEmail('');
+      setInvitePhone('');
       setInviteMsg(`Invited ${emailLower}. They can now sign in with "Continue with Google"!`);
       await loadAdminLists();
     } catch (err) {
@@ -355,8 +367,13 @@ export const SettingsPage: React.FC = () => {
   const handleCreateStaff = async (e: React.FormEvent) => {
     e.preventDefault();
     setTeamMsg('');
+    const phone10 = newPhone.trim() ? cleanPhone10(newPhone) : '';
     if (!newName.trim() || !newEmail.trim() || newPass.length < 6) {
       setTeamMsg('Name, email, and password (6+ chars) are required.');
+      return;
+    }
+    if (newPhone.trim() && !isValidPhone10(phone10)) {
+      setTeamMsg('Enter a valid 10-digit WhatsApp number or leave it blank.');
       return;
     }
     try {
@@ -364,6 +381,7 @@ export const SettingsPage: React.FC = () => {
       await setDoc(doc(db, 'users', uid), {
         name: newName.trim(),
         email: newEmail.trim().toLowerCase(),
+        ...(phone10 ? { phone: phone10 } : {}),
         role: newRole,
         active: true,
         language: 'en',
@@ -371,6 +389,7 @@ export const SettingsPage: React.FC = () => {
       });
       await setDoc(doc(db, 'team', uid), {
         name: newName.trim(),
+        ...(phone10 ? { phone: phone10 } : {}),
         role: newRole,
         active: true,
       });
@@ -386,6 +405,7 @@ export const SettingsPage: React.FC = () => {
       }
       setNewName('');
       setNewEmail('');
+      setNewPhone('');
       setNewPass('');
       setTeamMsg('Team account created!');
       await loadAdminLists();
@@ -414,7 +434,7 @@ export const SettingsPage: React.FC = () => {
     }
     const next = !u.active;
     await updateDoc(doc(db, 'users', u.uid), { active: next });
-    await setDoc(doc(db, 'team', u.uid), { name: u.name, role: u.role, active: next });
+    await setDoc(doc(db, 'team', u.uid), { name: u.name, ...(u.phone ? { phone: u.phone } : {}), role: u.role, active: next });
     if (profile) {
       await logActivity({
         uid: profile.uid,
@@ -435,7 +455,7 @@ export const SettingsPage: React.FC = () => {
       return;
     }
     await updateDoc(doc(db, 'users', u.uid), { role });
-    await setDoc(doc(db, 'team', u.uid), { name: u.name, role, active: u.active });
+    await setDoc(doc(db, 'team', u.uid), { name: u.name, ...(u.phone ? { phone: u.phone } : {}), role, active: u.active });
     if (profile) {
       await logActivity({
         uid: profile.uid,
@@ -453,8 +473,13 @@ export const SettingsPage: React.FC = () => {
   const saveEditedUserName = async (u: UserProfile) => {
     const trimmed = editingUserName.trim().slice(0, 100);
     if (!trimmed) return;
-    await updateDoc(doc(db, 'users', u.uid), { name: trimmed });
-    await setDoc(doc(db, 'team', u.uid), { name: trimmed, role: u.role, active: u.active });
+    const phone10 = editingUserPhone.trim() ? cleanPhone10(editingUserPhone) : '';
+    if (editingUserPhone.trim() && !isValidPhone10(phone10)) {
+      flash('Enter a valid 10-digit WhatsApp number or leave blank.');
+      return;
+    }
+    await updateDoc(doc(db, 'users', u.uid), { name: trimmed, phone: phone10 });
+    await setDoc(doc(db, 'team', u.uid), { name: trimmed, ...(phone10 ? { phone: phone10 } : {}), role: u.role, active: u.active });
     if (profile) {
       await logActivity({
         uid: profile.uid,
@@ -462,13 +487,14 @@ export const SettingsPage: React.FC = () => {
         action: 'edit_user',
         entity: 'user',
         entityId: u.uid,
-        summary: `Renamed team member ${u.name} to ${trimmed}`,
+        summary: `Updated team member ${trimmed}${phone10 ? ` (${phone10})` : ''}`,
       });
     }
     setEditingUserUid(null);
     setEditingUserName('');
+    setEditingUserPhone('');
     await loadAdminLists();
-    flash('Team member name updated.');
+    flash('Team member updated.');
   };
 
   const deleteTeamMember = async (u: UserProfile) => {
@@ -499,8 +525,10 @@ export const SettingsPage: React.FC = () => {
   const saveEditedInvite = async (inviteId: string) => {
     const trimmed = editingInviteName.trim().slice(0, 100);
     if (!trimmed) return;
+    const phone10 = editingInvitePhone.trim() ? cleanPhone10(editingInvitePhone) : '';
     await updateDoc(doc(db, 'staffInvites', inviteId), {
       name: trimmed,
+      phone: phone10,
       role: editingInviteRole,
     });
     setEditingInviteId(null);
@@ -1134,9 +1162,10 @@ export const SettingsPage: React.FC = () => {
               Team members (Owner, Co-Owner, Admin, Manager, Staff) can click &ldquo;Continue with Google&rdquo; on the login screen.
             </p>
             {inviteMsg && <div className="text-xs font-medium text-emerald-700 dark:text-emerald-300">{inviteMsg}</div>}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
               <input type="text" required value={inviteName} onChange={(e) => setInviteName(e.target.value)} placeholder="Full Name" className="min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm" />
               <input type="email" required value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} placeholder="member@gmail.com" className="min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm" />
+              <input type="tel" value={invitePhone} onChange={(e) => setInvitePhone(e.target.value)} placeholder="WhatsApp No. (optional)" className="min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 font-mono text-sm" />
               <select value={inviteRole} onChange={(e) => setInviteRole(e.target.value as UserRole)} className="min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-sm">
                 {ALL_ROLES.map((r) => (
                   <option key={r} value={r}>
@@ -1162,7 +1191,15 @@ export const SettingsPage: React.FC = () => {
                             type="text"
                             value={editingInviteName}
                             onChange={(e) => setEditingInviteName(e.target.value)}
+                            placeholder="Name"
                             className="min-h-[34px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 text-xs"
+                          />
+                          <input
+                            type="tel"
+                            value={editingInvitePhone}
+                            onChange={(e) => setEditingInvitePhone(e.target.value)}
+                            placeholder="WhatsApp No."
+                            className="min-h-[34px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 font-mono text-xs"
                           />
                           <select
                             value={editingInviteRole}
@@ -1193,7 +1230,7 @@ export const SettingsPage: React.FC = () => {
                       ) : (
                         <>
                           <span>
-                            <strong>{inv.name}</strong> ({inv.email}) · <span>{formatRoleLabel(inv.role)}</span>
+                            <strong>{inv.name}</strong> ({inv.email}{inv.phone ? ` · ${inv.phone}` : ''}) · <span>{formatRoleLabel(inv.role)}</span>
                           </span>
                           <div className="flex items-center gap-3">
                             <button
@@ -1201,6 +1238,7 @@ export const SettingsPage: React.FC = () => {
                               onClick={() => {
                                 setEditingInviteId(inv.id);
                                 setEditingInviteName(inv.name);
+                                setEditingInvitePhone(inv.phone || '');
                                 setEditingInviteRole(inv.role);
                               }}
                               className="text-slate-600 dark:text-slate-300 hover:underline font-medium"
@@ -1226,9 +1264,10 @@ export const SettingsPage: React.FC = () => {
               <span>Create Email &amp; Password Login (Requires Email/Password enabled in Firebase Console)</span>
             </div>
             {teamMsg && <div className="text-xs text-amber-700 dark:text-amber-300">{teamMsg}</div>}
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-5 gap-2">
               <input type="text" required value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Full Name" className="min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm" />
               <input type="email" required value={newEmail} onChange={(e) => setNewEmail(e.target.value)} placeholder="Email" className="min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm" />
+              <input type="tel" value={newPhone} onChange={(e) => setNewPhone(e.target.value)} placeholder="WhatsApp (optional)" className="min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 font-mono text-sm" />
               <input type="password" required minLength={6} value={newPass} onChange={(e) => setNewPass(e.target.value)} placeholder="Password (6+ chars)" className="min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm" />
               <select value={newRole} onChange={(e) => setNewRole(e.target.value as UserRole)} className="min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-sm">
                 {ALL_ROLES.map((r) => (
@@ -1265,6 +1304,13 @@ export const SettingsPage: React.FC = () => {
                           placeholder="Member name"
                           className="min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-sm"
                         />
+                        <input
+                          type="tel"
+                          value={editingUserPhone}
+                          onChange={(e) => setEditingUserPhone(e.target.value)}
+                          placeholder="WhatsApp 10-digit"
+                          className="min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 font-mono text-xs"
+                        />
                         <button
                           type="button"
                           onClick={() => void saveEditedUserName(u)}
@@ -1277,6 +1323,7 @@ export const SettingsPage: React.FC = () => {
                           onClick={() => {
                             setEditingUserUid(null);
                             setEditingUserName('');
+                            setEditingUserPhone('');
                           }}
                           className="min-h-[36px] px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs inline-flex items-center gap-1"
                         >
@@ -1291,8 +1338,9 @@ export const SettingsPage: React.FC = () => {
                           onClick={() => {
                             setEditingUserUid(u.uid);
                             setEditingUserName(u.name);
+                            setEditingUserPhone(u.phone || '');
                           }}
-                          title="Edit member name"
+                          title="Edit member name & WhatsApp"
                           className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
                         >
                           <Pencil className="w-3.5 h-3.5" />
@@ -1309,7 +1357,10 @@ export const SettingsPage: React.FC = () => {
                         )}
                       </div>
                     )}
-                    <div className="text-xs text-slate-500">{u.email}</div>
+                    <div className="text-xs text-slate-500">
+                      {u.email}
+                      {u.phone ? ` · WhatsApp: ${u.phone}` : ''}
+                    </div>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">

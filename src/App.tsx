@@ -6,6 +6,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { Shell, type NavTab } from './components/Shell';
 import { AuthProvider, useAuth } from './hooks/useAuth';
 import { CRMProvider, useCRMData } from './hooks/useCRMData';
+import { useAppointmentReminder } from './hooks/useAppointmentReminder';
 import { useFollowUpNotifier } from './hooks/useFollowUpNotifier';
 import { useOwnerSixPmReport } from './hooks/useOwnerSixPmReport';
 import { logActivity } from './lib/activity';
@@ -44,6 +45,7 @@ const CRMAppInner: React.FC<{
     appointments,
     quotations,
     payments,
+    team,
     activityLogs,
     settings,
     ownerReportConfig,
@@ -93,6 +95,13 @@ const CRMAppInner: React.FC<{
     settings,
     ownerReportConfig,
     saveOwnerReportConfig,
+  });
+
+  const appointmentReminderState = useAppointmentReminder({
+    enabled: Boolean(profile?.active),
+    appointments,
+    team,
+    settings,
   });
 
   useEffect(() => {
@@ -201,6 +210,12 @@ const CRMAppInner: React.FC<{
       darkMode={darkMode}
       onToggleDarkMode={onToggleDarkMode}
       undoBanner={undoBanner}
+      appointmentReminderBanner={{
+        items: appointmentReminderState.dueReminders,
+        onSendCustomer: (appt) => void appointmentReminderState.sendCustomerReminder(appt),
+        onSendBooker: (appt) => void appointmentReminderState.sendBookerReminder(appt),
+        onDismiss: appointmentReminderState.dismissReminder,
+      }}
       sixPmBanner={
         isOwnerUser
           ? {
@@ -252,6 +267,7 @@ const CRMAppInner: React.FC<{
         <AppointmentsPage
           preselectedLeadId={preselectLeadForAppt}
           onClearPreselect={() => setPreselectLeadForAppt(null)}
+          reminderState={appointmentReminderState}
         />
       )}
 

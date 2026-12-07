@@ -11,6 +11,7 @@ export interface UserProfile {
   uid: string;
   name: string;
   email: string;
+  phone?: string;
   role: UserRole;
   active: boolean;
   language: AppLanguage;
@@ -20,6 +21,7 @@ export interface UserProfile {
 export interface TeamMember {
   uid: string;
   name: string;
+  phone?: string;
   role: UserRole;
   active: boolean;
 }
@@ -130,20 +132,40 @@ export interface AppointmentChecklist {
   notes: string;
 }
 
+export type AppointmentStatus =
+  | 'Scheduled'
+  | 'Done'
+  | 'Completed'
+  | 'Postponed'
+  | 'Preponed'
+  | 'Cancelled'
+  | 'No-show';
+
 export interface Appointment {
   id: string;
-  leadId: string;
+  leadId?: string;
   customerId?: string;
+  customerSource?: 'lead' | 'customer' | 'walkin';
   leadName?: string;
   leadPhone?: string;
+  carLabel?: string;
   date: string;
   slotStart: string;
-  slotEnd: string;
-  bay: number;
+  slotEnd?: string;
+  bay?: number;
   service: string;
   carNotes?: string;
-  status: 'Scheduled' | 'Completed' | 'Cancelled' | 'No-show';
+  amountFinalized?: number;
+  bookedBy?: string;
+  bookedByUid?: string;
+  bookedByPhone?: string;
+  status: AppointmentStatus;
   jobStatus: 'Not started' | 'In progress' | 'Ready' | 'Delivered';
+  previousDate?: string;
+  previousSlotStart?: string;
+  rescheduleReason?: string;
+  reminderCustomerSentAt?: string;
+  reminderBookerSentAt?: string;
   estimatedDelivery?: string;
   checklist?: AppointmentChecklist;
   photos?: string[];

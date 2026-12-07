@@ -28,7 +28,8 @@ import {
   canViewReports,
   formatRoleLabel,
 } from '../lib/permissions';
-import type { AppLanguage } from '../types/crm';
+import type { DueAppointmentReminder } from '../hooks/useAppointmentReminder';
+import type { AppLanguage, Appointment } from '../types/crm';
 import { OfflineIndicator, PWAInstallButton } from './PWAInstallButton';
 
 export type NavTab =
@@ -55,6 +56,12 @@ interface ShellProps {
     onSendWhatsApp: () => void;
     onDismiss: () => void;
   };
+  appointmentReminderBanner?: {
+    items: DueAppointmentReminder[];
+    onSendCustomer: (appt: Appointment) => void;
+    onSendBooker: (appt: Appointment) => void;
+    onDismiss: (appt: Appointment) => void;
+  };
   children: React.ReactNode;
 }
 
@@ -66,6 +73,7 @@ export const Shell: React.FC<ShellProps> = ({
   onToggleDarkMode,
   undoBanner,
   sixPmBanner,
+  appointmentReminderBanner,
   children,
 }) => {
   const { profile, logout, setLanguage } = useAuth();
@@ -245,6 +253,56 @@ export const Shell: React.FC<ShellProps> = ({
 
         {/* Main Content */}
         <main className="flex-1 p-4 lg:p-6 pb-24 lg:pb-8 max-w-7xl w-full mx-auto">
+          {appointmentReminderBanner && appointmentReminderBanner.items.length > 0 && (
+            <div className="mb-4 space-y-2">
+              {appointmentReminderBanner.items.map((item) => (
+                <div
+                  key={item.appt.id}
+                  className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-2.5 shadow-sm"
+                >
+                  <div className="text-xs sm:text-sm text-amber-950 dark:text-amber-100">
+                    <strong>1-Hr Appointment Reminder ({item.appt.slotStart}):</strong>{' '}
+                    {item.appt.leadName || 'Customer'}
+                    {item.appt.carLabel ? ` · ${item.appt.carLabel}` : ''} — {item.appt.service}
+                    {item.appt.bookedBy ? ` (Booked by ${item.appt.bookedBy})` : ''}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {item.customerPhone && (
+                      <button
+                        type="button"
+                        onClick={() => appointmentReminderBanner.onSendCustomer(item.appt)}
+                        className="min-h-[36px] px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                      >
+                        <MessageSquare className="w-3.5 h-3.5" />
+                        <span>{item.customerSent ? 'Customer Sent ✓' : 'WhatsApp Customer'}</span>
+                      </button>
+                    )}
+                    {item.bookerPhone && (
+                      <button
+                        type="button"
+                        onClick={() => appointmentReminderBanner.onSendBooker(item.appt)}
+                        className="min-h-[36px] px-3 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold inline-flex items-center gap-1.5"
+                      >
+                        <MessageSquare className="w-3.5 h-3.5" />
+                        <span>
+                          {item.bookerSent
+                            ? 'Booker Sent ✓'
+                            : `WhatsApp ${item.appt.bookedBy || 'Booker'}`}
+                        </span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => appointmentReminderBanner.onDismiss(item.appt)}
+                      className="min-h-[36px] px-2.5 rounded-lg border border-amber-300 dark:border-amber-700 text-xs font-semibold text-amber-900 dark:text-amber-200"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
           {sixPmBanner?.visible && showOwnerDashboard && (
             <div className="mb-4 rounded-xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
               <div className="text-xs sm:text-sm text-emerald-950 dark:text-emerald-100">
