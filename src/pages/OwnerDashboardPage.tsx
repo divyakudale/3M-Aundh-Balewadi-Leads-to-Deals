@@ -28,8 +28,10 @@ import {
   formatINR,
   formatSegmentLabel,
   formatShortDate,
+  formatTime12h,
   todayIso,
 } from '../lib/utils';
+import { TimeInput12h } from '../components/TimeInput12h';
 import { openWhatsAppChat } from '../lib/whatsapp';
 
 interface OwnerDashboardPageProps {
@@ -190,7 +192,7 @@ export const OwnerDashboardPage: React.FC<OwnerDashboardPageProps> = ({
         Section: 'Appointment Today',
         Date: a.date || report.date,
         Person: a.bookedBy || '',
-        Detail: `${a.leadName || 'Customer'} (${a.leadPhone || ''}) — ${a.carLabel || ''} · ${a.service || ''} [${a.status}] ${a.slotStart || ''}`,
+        Detail: `${a.leadName || 'Customer'} (${a.leadPhone || ''}) — ${a.carLabel || ''} · ${a.service || ''} [${a.status}] ${formatTime12h(a.slotStart)}`.trim(),
         Amount_INR: a.amountFinalized || 0,
       })),
       ...report.appointmentsBookedToday
@@ -199,7 +201,7 @@ export const OwnerDashboardPage: React.FC<OwnerDashboardPageProps> = ({
           Section: 'Appointment Booked Today (Upcoming)',
           Date: a.date || '',
           Person: a.bookedBy || '',
-          Detail: `${a.leadName || 'Customer'} (${a.leadPhone || ''}) — ${a.carLabel || ''} · ${a.service || ''} [${a.status}] ${a.slotStart || ''}`,
+          Detail: `${a.leadName || 'Customer'} (${a.leadPhone || ''}) — ${a.carLabel || ''} · ${a.service || ''} [${a.status}] ${formatTime12h(a.slotStart)}`.trim(),
           Amount_INR: a.amountFinalized || 0,
         })),
     ];
@@ -356,11 +358,11 @@ export const OwnerDashboardPage: React.FC<OwnerDashboardPageProps> = ({
             <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
               Daily Report Time
             </label>
-            <input
-              type="time"
+            <TimeInput12h
               value={reportTimeInput}
-              onChange={(e) => setReportTimeInput(e.target.value)}
-              className="w-full min-h-[38px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 font-mono text-xs"
+              onChange={setReportTimeInput}
+              compact
+              ariaLabel="Daily report time"
             />
           </div>
           <div className="sm:col-span-3 flex items-center min-h-[38px]">
@@ -601,8 +603,9 @@ export const OwnerDashboardPage: React.FC<OwnerDashboardPageProps> = ({
                   <div className="flex items-center gap-2 shrink-0 text-[11px] font-mono text-slate-400">
                     <span>
                       {new Date(log.at).toLocaleTimeString('en-IN', {
-                        hour: '2-digit',
+                        hour: 'numeric',
                         minute: '2-digit',
+                        hour12: true,
                       })}
                     </span>
                     {log.entity === 'lead' && leads.some((l) => l.id === log.entityId) && (
@@ -917,7 +920,7 @@ export const OwnerDashboardPage: React.FC<OwnerDashboardPageProps> = ({
                         <div key={a.id} className="py-1.5">
                           <div className="font-semibold">
                             {a.leadName || 'Customer'}
-                            {a.carLabel ? ` (${a.carLabel})` : ''} · {a.slotStart || 'Time TBD'}
+                            {a.carLabel ? ` (${a.carLabel})` : ''} · {formatTime12h(a.slotStart, 'Time TBD')}
                           </div>
                           <div className="text-slate-500">
                             {a.service || 'Service TBD'} · {a.status}
@@ -937,7 +940,7 @@ export const OwnerDashboardPage: React.FC<OwnerDashboardPageProps> = ({
                         .filter((a) => a.date !== selectedDate)
                         .map((a) => (
                           <div key={a.id} className="py-1 text-slate-600 dark:text-slate-300">
-                            <strong>{a.leadName || 'Customer'}</strong> — {formatShortDate(a.date)} {a.slotStart || ''} · {a.service || 'Service TBD'}
+                            <strong>{a.leadName || 'Customer'}</strong> — {formatShortDate(a.date)} {formatTime12h(a.slotStart)} · {a.service || 'Service TBD'}
                           </div>
                         ))}
                     </div>
@@ -949,7 +952,7 @@ export const OwnerDashboardPage: React.FC<OwnerDashboardPageProps> = ({
                       </div>
                       {report.appointmentsTomorrow.map((a) => (
                         <div key={a.id} className="py-1 text-slate-600 dark:text-slate-300">
-                          <strong>{a.slotStart || 'TBD'}</strong> · {a.leadName || 'Customer'}
+                          <strong>{formatTime12h(a.slotStart, 'TBD')}</strong> · {a.leadName || 'Customer'}
                           {a.carLabel ? ` (${a.carLabel})` : ''} · {a.service || 'Service TBD'}
                         </div>
                       ))}

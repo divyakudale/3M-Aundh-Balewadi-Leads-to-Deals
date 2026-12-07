@@ -6,7 +6,8 @@ import { useCRMData } from '../hooks/useCRMData';
 import { logActivity } from '../lib/activity';
 import { DEFAULT_ADVISORS } from '../lib/defaults';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { addDaysIso, buildAdvisorOptions, generateId, todayIso } from '../lib/utils';
+import { addDaysIso, buildAdvisorOptions, formatTime12h, generateId, todayIso } from '../lib/utils';
+import { TimeInput12h } from './TimeInput12h';
 import type {
   FollowUpChannel,
   FollowUpStatus,
@@ -181,7 +182,7 @@ export const FollowUpModal: React.FC<FollowUpModalProps> = ({
           ? `Follow-up #${stepNumber} (${channel} · Done by ${finalAttendedBy}): ${whatHappened.trim() || 'Completed'}${
               discountUpdate.trim() ? ` | Discount: ${discountUpdate.trim()}` : ''
             }${leadTypeAfter !== prevPriority ? ` | Lead type: ${prevPriority} → ${leadTypeAfter}` : ''}`
-          : `Follow-up #${stepNumber} (${channel}) scheduled for ${scheduledDate}${scheduledTime ? ` ${scheduledTime}` : ''}`;
+          : `Follow-up #${stepNumber} (${channel}) scheduled for ${scheduledDate}${scheduledTime ? ` ${formatTime12h(scheduledTime)}` : ''}`;
 
       const updates: Record<string, unknown> = {
         followUps: trimmedList,
@@ -345,11 +346,11 @@ export const FollowUpModal: React.FC<FollowUpModalProps> = ({
             </div>
             <div>
               <label className="block text-xs font-medium mb-1">Time</label>
-              <input
-                type="time"
+              <TimeInput12h
                 value={scheduledTime}
-                onChange={(e) => setScheduledTime(e.target.value)}
-                className="w-full min-h-[40px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-sm"
+                onChange={setScheduledTime}
+                allowClear
+                ariaLabel="Follow-up time"
               />
             </div>
             <div>
@@ -469,11 +470,12 @@ export const FollowUpModal: React.FC<FollowUpModalProps> = ({
                   </div>
                   <div>
                     <label className="block text-[11px] text-slate-500 mb-1">Next Time</label>
-                    <input
-                      type="time"
+                    <TimeInput12h
                       value={nextFollowUpTime}
-                      onChange={(e) => setNextFollowUpTime(e.target.value)}
-                      className="w-full min-h-[38px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs"
+                      onChange={setNextFollowUpTime}
+                      allowClear
+                      compact
+                      ariaLabel="Next follow-up time"
                     />
                   </div>
                 </div>

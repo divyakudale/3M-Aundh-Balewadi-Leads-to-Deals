@@ -26,10 +26,12 @@ import {
   calculateLeadScore,
   cleanPhone10,
   formatINR,
+  formatTime12h,
   isValidPhone10,
   SEGMENT_LABELS,
   todayIso,
 } from '../lib/utils';
+import { TimeInput12h } from './TimeInput12h';
 import type { CarSegment, LeadPriority, PublicLead, ServiceConfig } from '../types/crm';
 
 interface AddLeadModalProps {
@@ -881,11 +883,11 @@ export const AddLeadModal: React.FC<AddLeadModalProps> = ({
                   <label className="block text-xs text-slate-600 dark:text-slate-400 mb-1">
                     Follow-up Time
                   </label>
-                  <input
-                    type="time"
+                  <TimeInput12h
                     value={followUpTime}
-                    onChange={(e) => setFollowUpTime(e.target.value)}
-                    className="w-full min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-sm"
+                    onChange={setFollowUpTime}
+                    allowClear
+                    ariaLabel="Follow-up time"
                   />
                 </div>
               </div>
@@ -1004,12 +1006,11 @@ export const AddLeadModal: React.FC<AddLeadModalProps> = ({
                         <label className="block text-[11px] text-slate-600 dark:text-slate-400 mb-1">
                           Time *
                         </label>
-                        <input
-                          type="time"
-                          required={bookAppointment}
+                        <TimeInput12h
                           value={apptTime}
-                          onChange={(e) => setApptTime(e.target.value)}
-                          className="w-full min-h-[40px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 font-mono text-xs"
+                          onChange={setApptTime}
+                          compact
+                          ariaLabel="Appointment time"
                         />
                       </div>
 
@@ -1029,7 +1030,7 @@ export const AddLeadModal: React.FC<AddLeadModalProps> = ({
                     </div>
 
                     <p className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-                      Calendar appointment for {apptDate} at {apptTime} — booked by {attendedBy === '__custom__' ? customAttendedBy || profile?.name : attendedBy}. Stage will be set to Appointment Booked.
+                      Calendar appointment for {apptDate} at {formatTime12h(apptTime)} — booked by {attendedBy === '__custom__' ? customAttendedBy || profile?.name : attendedBy}. Stage will be set to Appointment Booked.
                     </p>
 
                     <div>

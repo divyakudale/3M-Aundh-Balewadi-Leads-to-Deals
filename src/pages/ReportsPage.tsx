@@ -4,7 +4,7 @@ import { Download } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useCRMData } from '../hooks/useCRMData';
 import { canViewStaffPerformance } from '../lib/permissions';
-import { formatINR, formatShortDate, timestampToIso, todayIso } from '../lib/utils';
+import { formatINR, formatShortDate, formatTime12h, timestampToIso, todayIso } from '../lib/utils';
 import { exportRowsToExcel } from '../lib/utils';
 import type { LeadFollowUp, LeadPriority } from '../types/crm';
 
@@ -356,14 +356,14 @@ export const ReportsPage: React.FC = () => {
         Channel: fu.channel,
         Status: fu.status,
         Date: fu.scheduledDate,
-        Time: fu.scheduledTime || '',
+        Time: formatTime12h(fu.scheduledTime),
         Attended_By: fu.attendedBy || fu.byName,
         Discussion_What_Happened: fu.whatHappened || '',
         Discount_Update: fu.discountUpdate || '',
         Lead_Type_Before: fu.leadTypeBefore || '',
         Lead_Type_After: fu.leadTypeAfter || '',
         Next_FollowUp_Date: fu.nextFollowUpDate || '',
-        Next_FollowUp_Time: fu.nextFollowUpTime || '',
+        Next_FollowUp_Time: formatTime12h(fu.nextFollowUpTime),
       })),
       'FollowUpReport',
       `3M_Aundh_Balewadi_FollowUp_Report_${todayIso()}.xlsx`
@@ -697,7 +697,7 @@ export const ReportsPage: React.FC = () => {
                       </span>
                     </td>
                     <td className="py-2 px-2">
-                      <div className="font-mono">{formatShortDate(fu.scheduledDate)} {fu.scheduledTime || ''}</div>
+                      <div className="font-mono">{formatShortDate(fu.scheduledDate)} {formatTime12h(fu.scheduledTime)}</div>
                       <div className="text-slate-500">{fu.attendedBy || fu.byName}</div>
                     </td>
                     <td className="py-2 px-2 max-w-[240px]">
@@ -710,7 +710,7 @@ export const ReportsPage: React.FC = () => {
                         : fu.leadTypeAfter || '—'}
                     </td>
                     <td className="py-2 px-2 font-mono">
-                      {fu.nextFollowUpDate ? `${formatShortDate(fu.nextFollowUpDate)} ${fu.nextFollowUpTime || ''}` : '—'}
+                      {fu.nextFollowUpDate ? `${formatShortDate(fu.nextFollowUpDate)} ${formatTime12h(fu.nextFollowUpTime)}`.trim() : '—'}
                     </td>
                   </tr>
                 ))

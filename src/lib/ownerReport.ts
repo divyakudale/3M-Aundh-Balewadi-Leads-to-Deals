@@ -1,4 +1,4 @@
-import { addDaysIso, formatINR, formatShortDate, timestampToIso, toIsoDate } from './utils';
+import { addDaysIso, formatINR, formatShortDate, formatTime12h, timestampToIso, toIsoDate } from './utils';
 import type {
   ActivityLog,
   Appointment,
@@ -317,9 +317,10 @@ export function buildOwnerDailyReport(
 }
 
 function formatApptSummaryLine(a: Appointment, includeDate = false): string {
+  const timeLabel = formatTime12h(a.slotStart, 'Time TBD');
   const when = includeDate
-    ? `${a.date ? formatShortDate(a.date) : 'Date TBD'} ${a.slotStart || 'Time TBD'}`
-    : a.slotStart || 'Time TBD';
+    ? `${a.date ? formatShortDate(a.date) : 'Date TBD'} ${timeLabel}`
+    : timeLabel;
   const name = a.leadName || 'Customer';
   const car = a.carLabel ? ` (${a.carLabel})` : '';
   const svc = a.service ? ` — ${a.service.slice(0, 28)}` : '';

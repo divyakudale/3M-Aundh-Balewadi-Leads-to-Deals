@@ -6,7 +6,7 @@ import { SummaryBanner } from '../components/SummaryBanner';
 import { useAuth } from '../hooks/useAuth';
 import { useCRMData } from '../hooks/useCRMData';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { addDaysIso, formatShortDate, todayIso, tomorrowIso } from '../lib/utils';
+import { addDaysIso, formatShortDate, formatTime12h, todayIso, tomorrowIso } from '../lib/utils';
 import { fillTemplate, openWhatsAppChat } from '../lib/whatsapp';
 import type { FollowUpStatus, Lead, LeadFollowUp } from '../types/crm';
 
@@ -173,7 +173,7 @@ export const FollowUpsPage: React.FC<FollowUpsPageProps> = ({
                     </div>
                     <div className="text-xs text-slate-500 dark:text-slate-400">
                       {lead.service} · <span className="font-mono">{formatShortDate(lead.nextFollowUp)}</span>
-                      {lead.followUpTime ? ` ${lead.followUpTime}` : ''}
+                      {lead.followUpTime ? ` ${formatTime12h(lead.followUpTime)}` : ''}
                     </div>
                   </button>
 

@@ -55,6 +55,7 @@ import {
   formatINR,
   formatSegmentLabel,
   formatShortDate,
+  formatTime12h,
   todayIso,
 } from '../lib/utils';
 import { fillTemplate, openWhatsAppChat } from '../lib/whatsapp';
@@ -645,7 +646,7 @@ export const LeadDetailPage: React.FC<LeadDetailPageProps> = ({
               {lead.nextFollowUp && (
                 <span>
                   Next Follow-up: <strong className="font-mono">{formatShortDate(lead.nextFollowUp)}</strong>
-                  {lead.followUpTime ? ` ${lead.followUpTime}` : ''}
+                  {lead.followUpTime ? ` ${formatTime12h(lead.followUpTime)}` : ''}
                 </span>
               )}
             </div>
@@ -887,7 +888,7 @@ export const LeadDetailPage: React.FC<LeadDetailPageProps> = ({
                     </span>
                     <span className="font-mono text-slate-500">
                       {formatShortDate(fu.scheduledDate)}
-                      {fu.scheduledTime ? ` ${fu.scheduledTime}` : ''}
+                      {fu.scheduledTime ? ` ${formatTime12h(fu.scheduledTime)}` : ''}
                     </span>
                     {fu.attendedBy && (
                       <span className="text-slate-600 dark:text-slate-300">
@@ -934,7 +935,7 @@ export const LeadDetailPage: React.FC<LeadDetailPageProps> = ({
                   {fu.nextFollowUpDate && (
                     <span>
                       Next scheduled: <strong className="font-mono">{formatShortDate(fu.nextFollowUpDate)}</strong>
-                      {fu.nextFollowUpTime ? ` ${fu.nextFollowUpTime}` : ''}
+                      {fu.nextFollowUpTime ? ` ${formatTime12h(fu.nextFollowUpTime)}` : ''}
                     </span>
                   )}
                 </div>

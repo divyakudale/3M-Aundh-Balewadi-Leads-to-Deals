@@ -28,6 +28,7 @@ import {
   canViewReports,
   formatRoleLabel,
 } from '../lib/permissions';
+import { formatTime12h } from '../lib/utils';
 import type { DueAppointmentReminder } from '../hooks/useAppointmentReminder';
 import type { AppLanguage, Appointment } from '../types/crm';
 import { OfflineIndicator, PWAInstallButton } from './PWAInstallButton';
@@ -261,7 +262,7 @@ export const Shell: React.FC<ShellProps> = ({
                   className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-2.5 shadow-sm"
                 >
                   <div className="text-xs sm:text-sm text-amber-950 dark:text-amber-100">
-                    <strong>1-Hr Appointment Reminder ({item.appt.slotStart}):</strong>{' '}
+                    <strong>1-Hr Appointment Reminder ({formatTime12h(item.appt.slotStart, 'Time TBD')}):</strong>{' '}
                     {item.appt.leadName || 'Customer'}
                     {item.appt.carLabel ? ` · ${item.appt.carLabel}` : ''} — {item.appt.service}
                     {item.appt.bookedBy ? ` (Booked by ${item.appt.bookedBy})` : ''}

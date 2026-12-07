@@ -100,9 +100,27 @@ export function formatFullDateTime(iso?: string): string {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
-    hour: '2-digit',
+    hour: 'numeric',
     minute: '2-digit',
+    hour12: true,
   });
+}
+
+/**
+ * Formats a 24-hour "HH:mm" time string into 12-hour format with AM/PM (e.g. "14:30" -> "2:30 PM").
+ */
+export function formatTime12h(time24?: string, fallback = ''): string {
+  const raw = String(time24 || '').trim();
+  if (!raw) return fallback;
+  if (/\b(am|pm)\b/i.test(raw)) return raw.replace(/\s+/g, ' ').toUpperCase();
+  const match = /^(\d{1,2}):(\d{2})$/.exec(raw);
+  if (!match) return raw;
+  const h = Number(match[1]);
+  const m = Number(match[2]);
+  if (Number.isNaN(h) || Number.isNaN(m) || h < 0 || h > 23 || m < 0 || m > 59) return raw;
+  const period = h >= 12 ? 'PM' : 'AM';
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}:${String(m).padStart(2, '0')} ${period}`;
 }
 
 export function timestampToIso(ts: unknown): string {

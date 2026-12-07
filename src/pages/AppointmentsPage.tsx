@@ -50,12 +50,14 @@ import {
   compressImageFile,
   formatINR,
   formatShortDate,
+  formatTime12h,
   isValidPhone10,
   sanitizeHttpUrl,
   todayIso,
   toIsoDate,
   tomorrowIso,
 } from '../lib/utils';
+import { TimeInput12h } from '../components/TimeInput12h';
 import { fillTemplate, openWhatsAppChat } from '../lib/whatsapp';
 import type { Appointment, AppointmentStatus, Lead } from '../types/crm';
 
@@ -484,7 +486,7 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
           action: 'appointment_edit',
           entity: 'appointment',
           entityId: editingAppt.id,
-          summary: `Edited appointment for ${cleanName || 'Customer'} (${formDate || 'Date TBD'} ${formTime || 'Time TBD'}) · ${formStatus}`,
+          summary: `Edited appointment for ${cleanName || 'Customer'} (${formDate || 'Date TBD'} ${formTime ? formatTime12h(formTime) : 'Time TBD'}) · ${formStatus}`,
         });
 
         if (formDate) {
@@ -806,7 +808,7 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
         action: 'appointment_reschedule',
         entity: 'appointment',
         entityId: appt.id,
-        summary: `${mode} ${appt.leadName || 'Appointment'} from ${appt.date} ${appt.slotStart} to ${reschedDate} ${reschedTime}`,
+        summary: `${mode} ${appt.leadName || 'Appointment'} from ${appt.date} ${formatTime12h(appt.slotStart)} to ${reschedDate} ${formatTime12h(reschedTime)}`,
       });
       setSelectedDate(reschedDate);
       setCalendarYear(Number(reschedDate.slice(0, 4)));
@@ -833,7 +835,7 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
           action: 'appointment_delete',
           entity: 'appointment',
           entityId: appt.id,
-          summary: `Deleted appointment for ${appt.leadName || 'Customer'} (${appt.date} ${appt.slotStart})`,
+          summary: `Deleted appointment for ${appt.leadName || 'Customer'} (${appt.date} ${formatTime12h(appt.slotStart)})`,
         });
       }
       setConfirmDeleteId(null);
@@ -873,7 +875,7 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
       name: appt.leadName || lead?.name || 'Customer',
       car,
       date: formatShortDate(appt.date),
-      time: appt.slotStart,
+      time: formatTime12h(appt.slotStart, 'Time TBD'),
       service: appt.service,
       amount: appt.amountFinalized ? formatINR(appt.amountFinalized) : '',
       link,
@@ -1256,7 +1258,7 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
                         }}
                         className={`w-full text-left px-1.5 py-0.5 rounded border text-[10px] leading-tight truncate font-medium ${STATUS_BADGE_CLASS[a.status]}`}
                       >
-                        <span className="font-mono font-bold">{a.slotStart || 'TBD'}</span>{' '}
+                        <span className="font-mono font-bold">{formatTime12h(a.slotStart, 'TBD')}</span>{' '}
                         <span>{a.leadName || 'Customer'}</span>
                       </button>
                     ))}
@@ -1422,7 +1424,7 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 dark:text-slate-300">
                         <span className="inline-flex items-center gap-1 font-mono font-semibold text-slate-900 dark:text-white">
                           <Clock className="w-3.5 h-3.5 text-red-600" />
-                          {a.date ? formatDayWithWeekday(a.date) : 'Date TBD'} · {a.slotStart || 'Time TBD'}
+                          {a.date ? formatDayWithWeekday(a.date) : 'Date TBD'} · {formatTime12h(a.slotStart, 'Time TBD')}
                         </span>
                         {a.leadPhone && (
                           <a
@@ -1466,7 +1468,7 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
                     )}
                     {a.previousDate && (
                       <div className="text-[11px] text-amber-700 dark:text-amber-300">
-                        Previously: {formatShortDate(a.previousDate)} {a.previousSlotStart}
+                        Previously: {formatShortDate(a.previousDate)} {formatTime12h(a.previousSlotStart)}
                         {a.rescheduleReason ? ` — Reason: ${a.rescheduleReason}` : ''}
                       </div>
                     )}
@@ -1855,11 +1857,11 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
                 </div>
                 <div>
                   <label className="block text-xs font-medium mb-1">Time</label>
-                  <input
-                    type="time"
+                  <TimeInput12h
                     value={formTime}
-                    onChange={(e) => setFormTime(e.target.value)}
-                    className="w-full min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 font-mono text-sm"
+                    onChange={setFormTime}
+                    allowClear
+                    ariaLabel="Appointment time"
                   />
                 </div>
                 <div>
@@ -1987,7 +1989,7 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
             <p className="text-xs text-slate-500">
               {rescheduleModal.appt.leadName} · Current slot:{' '}
               <strong>
-                {formatShortDate(rescheduleModal.appt.date)} at {rescheduleModal.appt.slotStart}
+                {formatShortDate(rescheduleModal.appt.date)} at {formatTime12h(rescheduleModal.appt.slotStart, 'Time TBD')}
               </strong>
             </p>
             <form onSubmit={handleConfirmReschedule} className="space-y-3">
@@ -2004,12 +2006,10 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
                 </div>
                 <div>
                   <label className="block text-xs font-medium mb-1">New Time *</label>
-                  <input
-                    type="time"
-                    required
+                  <TimeInput12h
                     value={reschedTime}
-                    onChange={(e) => setReschedTime(e.target.value)}
-                    className="w-full min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 font-mono text-sm"
+                    onChange={setReschedTime}
+                    ariaLabel="New appointment time"
                   />
                 </div>
               </div>
@@ -2047,7 +2047,7 @@ export const AppointmentsPage: React.FC<AppointmentsPageProps> = ({
                 <h3 className="text-base font-semibold">{activeAppt.leadName || 'Customer'}</h3>
                 <p className="text-xs text-slate-500 font-mono">
                   {activeAppt.date ? formatShortDate(activeAppt.date) : 'Date TBD'} ·{' '}
-                  {activeAppt.slotStart || 'Time TBD'}
+                  {formatTime12h(activeAppt.slotStart, 'Time TBD')}
                   {activeAppt.carLabel ? ` · ${activeAppt.carLabel}` : ''}
                 </p>
               </div>

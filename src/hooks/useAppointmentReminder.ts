@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
-import { cleanPhone10, formatINR, formatShortDate, isValidPhone10 } from '../lib/utils';
+import { cleanPhone10, formatINR, formatShortDate, formatTime12h, isValidPhone10 } from '../lib/utils';
 import { openWhatsAppChat } from '../lib/whatsapp';
 import type { AllStudioSettings, Appointment, TeamMember } from '../types/crm';
 
@@ -92,7 +92,7 @@ export function useAppointmentReminder(params: {
       const mapLine = settings.studio.mapsLink ? `\nLocation: ${settings.studio.mapsLink}` : '';
       return (
         `Hi ${name},\n\n` +
-        `This is a reminder from *${settings.studio.name}* for your appointment today (${formatShortDate(appt.date)}) at *${appt.slotStart}*${car}.` +
+        `This is a reminder from *${settings.studio.name}* for your appointment today (${formatShortDate(appt.date)}) at *${formatTime12h(appt.slotStart, 'scheduled time')}*${car}.` +
         `${serviceLine}${amountLine}${mapLine}\n\n` +
         `See you soon!`
       );
@@ -116,7 +116,7 @@ export function useAppointmentReminder(params: {
         `Hi ${booker},\n\n` +
         `*1-Hour Appointment Reminder*\n` +
         `Customer: *${customer}*${phone}${car}\n` +
-        `Time: *${formatShortDate(appt.date)} at ${appt.slotStart}*` +
+        `Time: *${formatShortDate(appt.date)} at ${formatTime12h(appt.slotStart, 'Time TBD')}*` +
         `${serviceLine}${amountLine}${noteLine}\n\n` +
         `Booked by: ${booker} · ${settings.studio.name}`
       );
@@ -219,7 +219,7 @@ export function useAppointmentReminder(params: {
           new Notification(
             `Appointment in ${item.minutesRemaining}m: ${item.appt.leadName || 'Customer'}`,
             {
-              body: `${item.appt.slotStart} · ${item.appt.service}${item.appt.bookedBy ? ` · Booked by ${item.appt.bookedBy}` : ''}`,
+              body: `${formatTime12h(item.appt.slotStart, 'Time TBD')} · ${item.appt.service}${item.appt.bookedBy ? ` · Booked by ${item.appt.bookedBy}` : ''}`,
               icon: './pwa-192x192.png',
             }
           );
