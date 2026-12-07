@@ -31,7 +31,7 @@ import {
   triggerBlobDownload,
   uploadPdfToFirestore,
 } from '../lib/mediaStorage';
-import { ALL_ROLES, formatRoleLabel, ROLE_LABELS } from '../lib/permissions';
+import { ALL_ROLES, canManageUsersAndSettings, formatRoleLabel, ROLE_LABELS } from '../lib/permissions';
 import { cleanPhone10, formatFullDateTime, isValidPhone10, SEGMENT_LABELS, todayIso } from '../lib/utils';
 import type { ActivityLog, MediaItem, TrashItem, UserProfile, UserRole } from '../types/crm';
 
@@ -137,9 +137,12 @@ export const SettingsPage: React.FC = () => {
     }
   };
 
+  const canAccessSettings = canManageUsersAndSettings(profile?.role);
+
   useEffect(() => {
+    if (!canAccessSettings) return;
     void loadAdminLists();
-  }, []);
+  }, [canAccessSettings]);
 
   const flash = (msg: string) => {
     setSavedNotice(msg);
@@ -627,6 +630,14 @@ export const SettingsPage: React.FC = () => {
     }
   };
 
+  if (!canAccessSettings) {
+    return (
+      <div className="rounded-xl border border-red-200 dark:border-red-900 bg-red-50/50 dark:bg-red-950/20 p-6 text-center text-sm text-red-700 dark:text-red-300">
+        Access restricted: Settings is visible only to Owner, Co-Owner, and Admin accounts.
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -634,7 +645,7 @@ export const SettingsPage: React.FC = () => {
           <h1 className="font-display text-xl font-bold text-slate-900 dark:text-white">
             Studio Settings &amp; Administration
           </h1>
-          <p className="text-xs text-slate-500">Admin &amp; Owner configuration, team, bin, audit log &amp; backup</p>
+          <p className="text-xs text-slate-500">Owner, Co-Owner &amp; Admin configuration, team, bin, audit log &amp; backup</p>
         </div>
         {savedNotice && (
           <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">

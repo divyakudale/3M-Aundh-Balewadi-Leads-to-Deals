@@ -82,8 +82,17 @@ const CRMAppInner: React.FC<{
       } else {
         setActiveTab('leads');
       }
+      return;
     }
-  }, [profile?.uid, profile?.role]);
+    if (
+      (activeTab === 'settings' && !canManageUsersAndSettings(profile.role)) ||
+      (activeTab === 'owner-dashboard' && !canViewOwnerDashboard(profile.role)) ||
+      (activeTab === 'customers' && !canManageCustomers(profile.role)) ||
+      (activeTab === 'reports' && !canViewReports(profile.role))
+    ) {
+      setActiveTab('leads');
+    }
+  }, [profile?.uid, profile?.role, activeTab]);
 
   const sixPmState = useOwnerSixPmReport({
     enabled: isOwnerUser,
@@ -201,6 +210,10 @@ const CRMAppInner: React.FC<{
           window.location.assign(QUOTATION_MAKER_URL);
           return;
         }
+        if (tab === 'settings' && !canManageUsersAndSettings(profile.role)) return;
+        if (tab === 'owner-dashboard' && !canViewOwnerDashboard(profile.role)) return;
+        if (tab === 'customers' && !canManageCustomers(profile.role)) return;
+        if (tab === 'reports' && !canViewReports(profile.role)) return;
         setActiveTab(tab);
       }}
       onOpenAddLead={() => {

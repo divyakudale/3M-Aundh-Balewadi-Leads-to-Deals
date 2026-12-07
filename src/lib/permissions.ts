@@ -10,43 +10,70 @@ export const ROLE_LABELS: Record<UserRole, string> = {
   staff: 'Staff',
 };
 
+export function normalizeRole(role?: string): UserRole | '' {
+  const cleaned = String(role || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_');
+  if (
+    cleaned === 'owner' ||
+    cleaned === 'co_owner' ||
+    cleaned === 'admin' ||
+    cleaned === 'manager' ||
+    cleaned === 'staff'
+  ) {
+    return cleaned;
+  }
+  return '';
+}
+
 export function formatRoleLabel(role?: string): string {
   if (!role) return '';
-  return ROLE_LABELS[role as UserRole] || role.replace(/_/g, '-');
+  const norm = normalizeRole(role);
+  return (norm && ROLE_LABELS[norm]) || role.replace(/_/g, '-');
 }
 
-export function canManageUsersAndSettings(role?: UserRole): boolean {
-  return role === 'owner' || role === 'co_owner' || role === 'admin';
+export function canManageUsersAndSettings(role?: UserRole | string): boolean {
+  const r = normalizeRole(role);
+  return r === 'owner' || r === 'co_owner' || r === 'admin';
 }
 
-export function canPermanentDelete(role?: UserRole): boolean {
-  return role === 'owner' || role === 'co_owner' || role === 'admin';
+export function canPermanentDelete(role?: UserRole | string): boolean {
+  const r = normalizeRole(role);
+  return r === 'owner' || r === 'co_owner' || r === 'admin';
 }
 
-export function canViewAllLeads(role?: UserRole): boolean {
-  return role === 'owner' || role === 'co_owner' || role === 'admin' || role === 'manager';
+export function canViewAllLeads(role?: UserRole | string): boolean {
+  const r = normalizeRole(role);
+  return r === 'owner' || r === 'co_owner' || r === 'admin' || r === 'manager';
 }
 
-export function canAssignLeads(role?: UserRole): boolean {
-  return role === 'owner' || role === 'co_owner' || role === 'admin' || role === 'manager';
+export function canAssignLeads(role?: UserRole | string): boolean {
+  const r = normalizeRole(role);
+  return r === 'owner' || r === 'co_owner' || r === 'admin' || r === 'manager';
 }
 
-export function canSoftDelete(role?: UserRole): boolean {
-  return role === 'owner' || role === 'co_owner' || role === 'admin' || role === 'manager';
+export function canSoftDelete(role?: UserRole | string): boolean {
+  const r = normalizeRole(role);
+  return r === 'owner' || r === 'co_owner' || r === 'admin' || r === 'manager';
 }
 
-export function canViewReports(role?: UserRole): boolean {
-  return role === 'owner' || role === 'co_owner' || role === 'admin' || role === 'manager';
+export function canViewReports(role?: UserRole | string): boolean {
+  const r = normalizeRole(role);
+  return r === 'owner' || r === 'co_owner' || r === 'admin' || r === 'manager';
 }
 
-export function canViewStaffPerformance(role?: UserRole): boolean {
-  return role === 'owner' || role === 'co_owner' || role === 'admin';
+export function canViewStaffPerformance(role?: UserRole | string): boolean {
+  const r = normalizeRole(role);
+  return r === 'owner' || r === 'co_owner' || r === 'admin';
 }
 
-export function canViewOwnerDashboard(role?: UserRole): boolean {
-  return role === 'owner' || role === 'co_owner' || role === 'admin';
+export function canViewOwnerDashboard(role?: UserRole | string): boolean {
+  const r = normalizeRole(role);
+  return r === 'owner' || r === 'co_owner' || r === 'admin';
 }
 
-export function canManageCustomers(role?: UserRole): boolean {
-  return role === 'owner' || role === 'co_owner' || role === 'admin' || role === 'manager';
+export function canManageCustomers(role?: UserRole | string): boolean {
+  const r = normalizeRole(role);
+  return r === 'owner' || r === 'co_owner' || r === 'admin' || r === 'manager';
 }
