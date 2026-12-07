@@ -53,24 +53,41 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const userRef = doc(db, 'users', user.uid);
         const snap = await getDoc(userRef);
 
+        const isBootstrapOwner =
+          Boolean(user.email) &&
+          user.email!.toLowerCase() === BOOTSTRAP_OWNER_EMAIL.toLowerCase() &&
+          user.emailVerified;
+
         if (snap.exists()) {
           const data = snap.data() as Omit<UserProfile, 'uid'>;
-          if (!data.active) {
-            await signOut(auth);
-            setProfile(null);
-            setAuthError('Your account is currently deactivated. Contact the studio owner.');
-            setAuthReady(true);
-            return;
+          if (!data.active || (isBootstrapOwner && data.role !== 'owner')) {
+            if (isBootstrapOwner) {
+              await updateDoc(userRef, { active: true, role: 'owner' });
+              await setDoc(doc(db, 'team', user.uid), {
+                name: data.name || user.displayName || 'Studio Owner',
+                role: 'owner',
+                active: true,
+              });
+              setProfile({ uid: user.uid, ...data, active: true, role: 'owner' });
+              void ensureDefaultSettings();
+            } else {
+              await signOut(auth);
+              setProfile(null);
+              setAuthError(
+                user.email?.toLowerCase() === BOOTSTRAP_OWNER_EMAIL.toLowerCase()
+                  ? 'Owner account is deactivated. Click "Continue with Google" to reactivate and sign in.'
+                  : 'Your account is currently deactivated. Contact the studio owner.'
+              );
+              setAuthReady(true);
+              return;
+            }
+          } else {
+            setProfile({ uid: user.uid, ...data });
+            if (data.role === 'owner') {
+              void ensureDefaultSettings();
+            }
           }
-          setProfile({ uid: user.uid, ...data });
-          if (data.role === 'owner') {
-            void ensureDefaultSettings();
-          }
-        } else if (
-          user.email &&
-          user.email.toLowerCase() === BOOTSTRAP_OWNER_EMAIL.toLowerCase() &&
-          user.emailVerified
-        ) {
+        } else if (isBootstrapOwner && user.email) {
           const newProfile: Omit<UserProfile, 'uid'> = {
             name: user.displayName || 'Studio Owner',
             email: user.email.toLowerCase(),

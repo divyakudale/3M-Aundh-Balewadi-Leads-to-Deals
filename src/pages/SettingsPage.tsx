@@ -17,7 +17,13 @@ import { useAuth } from '../hooks/useAuth';
 import { useCRMData } from '../hooks/useCRMData';
 import { logActivity } from '../lib/activity';
 import { DEFAULT_ADVISORS, DEFAULT_SETTINGS, PDF_AND_CATALOG_SERVICES } from '../lib/defaults';
-import { createStaffAuthAccount, db, handleFirestoreError, OperationType } from '../lib/firebase';
+import {
+  BOOTSTRAP_OWNER_EMAIL,
+  createStaffAuthAccount,
+  db,
+  handleFirestoreError,
+  OperationType,
+} from '../lib/firebase';
 import { formatFullDateTime, SEGMENT_LABELS, todayIso } from '../lib/utils';
 import type { ActivityLog, MediaItem, TrashItem, UserProfile, UserRole } from '../types/crm';
 
@@ -306,7 +312,14 @@ export const SettingsPage: React.FC = () => {
     }
   };
 
+  const isProtectedOwner = (u: UserProfile) =>
+    u.email.toLowerCase() === BOOTSTRAP_OWNER_EMAIL.toLowerCase() || u.uid === profile?.uid;
+
   const toggleUserActive = async (u: UserProfile) => {
+    if (isProtectedOwner(u) && u.active) {
+      flash('Primary owner / current account cannot be deactivated.');
+      return;
+    }
     const next = !u.active;
     await updateDoc(doc(db, 'users', u.uid), { active: next });
     await updateDoc(doc(db, 'team', u.uid), { active: next });
@@ -314,6 +327,10 @@ export const SettingsPage: React.FC = () => {
   };
 
   const changeUserRole = async (u: UserProfile, role: UserRole) => {
+    if (isProtectedOwner(u) && role !== 'owner') {
+      flash('Primary owner / current account must keep the Owner role.');
+      return;
+    }
     await updateDoc(doc(db, 'users', u.uid), { role });
     await updateDoc(doc(db, 'team', u.uid), { role });
     await loadAdminLists();
@@ -866,32 +883,48 @@ export const SettingsPage: React.FC = () => {
           </form>
 
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800">
-            {usersList.map((u) => (
-              <div key={u.uid} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <div className="font-semibold text-sm">{u.name}</div>
-                  <div className="text-xs text-slate-500">{u.email}</div>
+            {usersList.map((u) => {
+              const protectedAccount = isProtectedOwner(u);
+              return (
+                <div key={u.uid} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <div className="font-semibold text-sm flex items-center gap-2">
+                      <span>{u.name}</span>
+                      {protectedAccount && (
+                        <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+                          Primary Owner
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs text-slate-500">{u.email}</div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={u.role}
+                      disabled={protectedAccount}
+                      onChange={(e) => void changeUserRole(u, e.target.value as UserRole)}
+                      className="min-h-[38px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 text-xs disabled:opacity-60"
+                    >
+                      <option value="staff">Staff</option>
+                      <option value="manager">Manager</option>
+                      <option value="owner">Owner</option>
+                    </select>
+                    <button
+                      type="button"
+                      disabled={protectedAccount && u.active}
+                      onClick={() => void toggleUserActive(u)}
+                      className={`min-h-[38px] px-3 rounded-lg text-xs font-semibold border disabled:opacity-60 ${
+                        u.active
+                          ? 'border-emerald-300 text-emerald-700 bg-emerald-50 dark:bg-emerald-950/30 dark:text-emerald-300'
+                          : 'border-red-300 text-red-700 bg-red-50 dark:bg-red-950/30 dark:text-red-300'
+                      }`}
+                    >
+                      {u.active ? 'Active' : 'Disabled'}
+                    </button>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <select value={u.role} onChange={(e) => void changeUserRole(u, e.target.value as UserRole)} className="min-h-[38px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 text-xs">
-                    <option value="staff">Staff</option>
-                    <option value="manager">Manager</option>
-                    <option value="owner">Owner</option>
-                  </select>
-                  <button
-                    type="button"
-                    onClick={() => void toggleUserActive(u)}
-                    className={`min-h-[38px] px-3 rounded-lg text-xs font-semibold border ${
-                      u.active
-                        ? 'border-emerald-300 text-emerald-700 bg-emerald-50 dark:bg-emerald-950/30 dark:text-emerald-300'
-                        : 'border-red-300 text-red-700 bg-red-50 dark:bg-red-950/30 dark:text-red-300'
-                    }`}
-                  >
-                    {u.active ? 'Active' : 'Disabled'}
-                  </button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
