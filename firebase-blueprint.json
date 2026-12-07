@@ -343,6 +343,34 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerWhatsapp", "reportTime", "autoSendAtSixPm", "updatedAt"]
+    },
+    "MediaFile": {
+      "title": "MediaFile",
+      "description": "Metadata for an uploaded brochure, catalogue, or price list PDF.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "type": { "type": "string", "enum": ["brochure", "catalogue", "video", "location", "pricelist", "review", "other"] },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "mimeType": { "type": "string", "maxLength": 60 },
+        "sizeBytes": { "type": "number" },
+        "chunkCount": { "type": "number" },
+        "uploadedBy": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "type", "fileName", "mimeType", "sizeBytes", "chunkCount", "uploadedBy", "createdAt"]
+    },
+    "MediaChunk": {
+      "title": "MediaChunk",
+      "description": "Base64 chunk of an uploaded PDF file.",
+      "type": "object",
+      "properties": {
+        "index": { "type": "number" },
+        "data": { "type": "string", "minLength": 1, "maxLength": 600000 },
+        "uploadedBy": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["index", "data", "uploadedBy", "createdAt"]
     }
   },
   "firestore": {
@@ -429,6 +457,14 @@
     "/trash/{trashId}": {
       "schema": { "$ref": "#/entities/TrashItem" },
       "description": "Recycle bin for soft-deleted items"
+    },
+    "/mediaFiles/{fileId}": {
+      "schema": { "$ref": "#/entities/MediaFile" },
+      "description": "Uploaded brochure, catalogue, and price list PDF metadata"
+    },
+    "/mediaFiles/{fileId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/MediaChunk" },
+      "description": "Chunked base64 payloads for uploaded PDF files"
     }
   }
 }

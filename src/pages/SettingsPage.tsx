@@ -12,7 +12,7 @@ import {
   setDoc,
   updateDoc,
 } from 'firebase/firestore';
-import { Download, Plus, RefreshCw, RotateCcw, Trash2, Upload, UserPlus } from 'lucide-react';
+import { Download, Eye, FileText, Plus, RefreshCw, RotateCcw, Trash2, Upload, UserPlus } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useCRMData } from '../hooks/useCRMData';
 import { logActivity } from '../lib/activity';
@@ -24,6 +24,13 @@ import {
   handleFirestoreError,
   OperationType,
 } from '../lib/firebase';
+import {
+  deletePdfFromFirestore,
+  fetchPdfFromFirestore,
+  formatFileSize,
+  triggerBlobDownload,
+  uploadPdfToFirestore,
+} from '../lib/mediaStorage';
 import { formatFullDateTime, SEGMENT_LABELS, todayIso } from '../lib/utils';
 import type { ActivityLog, MediaItem, TrashItem, UserProfile, UserRole } from '../types/crm';
 
@@ -50,6 +57,10 @@ export const SettingsPage: React.FC = () => {
   const [newMediaTitle, setNewMediaTitle] = useState('');
   const [newMediaType, setNewMediaType] = useState<MediaItem['type']>('brochure');
   const [newMediaUrl, setNewMediaUrl] = useState('');
+  const [uploadingPdf, setUploadingPdf] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [uploadError, setUploadError] = useState('');
+  const [showAddLinkForm, setShowAddLinkForm] = useState(false);
 
   // Team management & Google invites
   const [usersList, setUsersList] = useState<UserProfile[]>([]);
@@ -187,11 +198,11 @@ export const SettingsPage: React.FC = () => {
     flash('Templates & media links saved.');
   };
 
-  const handleAddMediaLink = () => {
+  const handleAddMediaLink = async () => {
     const title = newMediaTitle.trim();
     const url = newMediaUrl.trim();
     if (!title || !url) return;
-    setMedia([
+    const nextMedia: MediaItem[] = [
       ...media,
       {
         id: `media_${Date.now()}`,
@@ -199,9 +210,78 @@ export const SettingsPage: React.FC = () => {
         type: newMediaType,
         url,
       },
-    ]);
+    ];
+    setMedia(nextMedia);
     setNewMediaTitle('');
     setNewMediaUrl('');
+    setShowAddLinkForm(false);
+    await setDoc(doc(db, 'settings', 'media'), { list: nextMedia, updatedAt: serverTimestamp() });
+    await refreshSettings();
+    flash('Media link added.');
+  };
+
+  const handleUploadPdfFiles = async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0 || !profile) return;
+    const files = Array.from(fileList);
+    setUploadError('');
+    setUploadingPdf(true);
+    setUploadProgress(0);
+
+    try {
+      let currentMedia = [...media];
+      for (let i = 0; i < files.length; i += 1) {
+        const f = files[i];
+        const uploadedItem = await uploadPdfToFirestore({
+          file: f,
+          title: files.length === 1 ? newMediaTitle : undefined,
+          type: newMediaType,
+          uid: profile.uid,
+          onProgress: (pct) => {
+            const overall = Math.round(((i + pct / 100) / files.length) * 100);
+            setUploadProgress(overall);
+          },
+        });
+        currentMedia = [...currentMedia, uploadedItem];
+      }
+      setMedia(currentMedia);
+      setNewMediaTitle('');
+      await setDoc(doc(db, 'settings', 'media'), {
+        list: currentMedia,
+        updatedAt: serverTimestamp(),
+      });
+      await refreshSettings();
+      flash(files.length === 1 ? 'PDF uploaded & saved to Media Library.' : `${files.length} PDFs uploaded & saved.`);
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'PDF upload failed.');
+    } finally {
+      setUploadingPdf(false);
+      setUploadProgress(0);
+    }
+  };
+
+  const handleDeleteMediaItem = async (idx: number) => {
+    const target = media[idx];
+    const nextMedia = media.filter((_, i) => i !== idx);
+    setMedia(nextMedia);
+    if (target?.fileId) {
+      await deletePdfFromFirestore(target.fileId);
+    }
+    await setDoc(doc(db, 'settings', 'media'), {
+      list: nextMedia,
+      updatedAt: serverTimestamp(),
+    });
+    await refreshSettings();
+    flash('Removed from Media Library.');
+  };
+
+  const handleDownloadUploadedPdf = async (m: MediaItem) => {
+    if (!m.fileId) return;
+    try {
+      const pdf = await fetchPdfFromFirestore(m.fileId);
+      triggerBlobDownload(pdf.blob, pdf.fileName);
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Could not open PDF.');
+    }
   };
 
   const handleAddCustomTemplate = () => {
@@ -664,99 +744,208 @@ export const SettingsPage: React.FC = () => {
 
       {tab === 'templates' && (
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-6">
-          {/* Editable Media Library */}
-          <div className="space-y-3">
-            <h3 className="text-xs font-bold uppercase text-slate-500">
-              Media Library Links (All links appear as 1-tap WhatsApp buttons on Lead Detail)
-            </h3>
-            {media.map((m, idx) => (
-              <div key={m.id || idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+          {/* Editable Media Library (Upload PDFs directly + optional links) */}
+          <div className="space-y-4">
+            <div>
+              <h3 className="text-xs font-bold uppercase text-slate-500">
+                Brochures, Catalogues &amp; Price List PDFs
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Upload PDF files directly from your phone or computer. Staff can view, download, and share them with customers in 1 tap.
+              </p>
+            </div>
+
+            {/* Direct PDF Uploader */}
+            <div className="rounded-xl border-2 border-dashed border-red-200 dark:border-red-900/60 bg-red-50/40 dark:bg-red-950/20 p-4 space-y-3">
+              <div className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+                <Upload className="w-4 h-4 text-red-600" />
+                <span>Upload Brochure / Catalogue / Price List PDF</span>
+              </div>
+
+              {uploadError && (
+                <div className="rounded-lg border border-red-300 bg-red-50 dark:bg-red-950/50 p-2.5 text-xs text-red-700 dark:text-red-300">
+                  {uploadError}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
                 <input
                   type="text"
-                  value={m.title}
-                  onChange={(e) => {
-                    const n = [...media];
-                    n[idx] = { ...n[idx], title: e.target.value };
-                    setMedia(n);
-                  }}
-                  placeholder="Button Title"
-                  className="sm:col-span-3 min-h-[38px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs"
+                  value={newMediaTitle}
+                  onChange={(e) => setNewMediaTitle(e.target.value)}
+                  placeholder="PDF Title (optional — auto-uses file name)"
+                  className="sm:col-span-5 min-h-[40px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
                 />
                 <select
-                  value={m.type}
-                  onChange={(e) => {
-                    const n = [...media];
-                    n[idx] = { ...n[idx], type: e.target.value as MediaItem['type'] };
-                    setMedia(n);
-                  }}
-                  className="sm:col-span-2 min-h-[38px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 text-xs"
+                  value={newMediaType}
+                  onChange={(e) => setNewMediaType(e.target.value as MediaItem['type'])}
+                  className="sm:col-span-3 min-h-[40px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs"
                 >
-                  <option value="pricelist">Price List</option>
-                  <option value="brochure">Brochure</option>
-                  <option value="catalogue">Catalogue</option>
-                  <option value="video">Video</option>
-                  <option value="location">Location</option>
-                  <option value="review">Review</option>
-                  <option value="other">Other</option>
+                  <option value="brochure">Brochure (PDF)</option>
+                  <option value="catalogue">Catalogue (PDF)</option>
+                  <option value="pricelist">Price List (PDF)</option>
+                  <option value="other">Other PDF</option>
                 </select>
-                <input
-                  type="text"
-                  value={m.url}
-                  onChange={(e) => {
-                    const n = [...media];
-                    n[idx] = { ...n[idx], url: e.target.value };
-                    setMedia(n);
-                  }}
-                  placeholder="https://... or /assets/..."
-                  className="sm:col-span-6 min-h-[38px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs font-mono"
-                />
-                <button
-                  type="button"
-                  onClick={() => setMedia(media.filter((_, i) => i !== idx))}
-                  className="sm:col-span-1 min-h-[38px] rounded-lg border border-red-200 dark:border-red-900 text-red-600 flex items-center justify-center"
-                  aria-label="Delete media item"
+                <label
+                  className={`sm:col-span-4 min-h-[40px] px-4 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                    uploadingPdf ? 'opacity-60 pointer-events-none' : ''
+                  }`}
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>{uploadingPdf ? `Uploading ${uploadProgress}%...` : 'Choose & Upload PDF'}</span>
+                  <input
+                    type="file"
+                    accept="application/pdf,.pdf"
+                    multiple
+                    disabled={uploadingPdf}
+                    onChange={(e) => {
+                      void handleUploadPdfFiles(e.target.files);
+                      e.target.value = '';
+                    }}
+                    className="hidden"
+                  />
+                </label>
               </div>
-            ))}
+              <p className="text-[11px] text-slate-500">
+                Supports single or multiple PDF files up to 15 MB each. Stored securely inside your studio database.
+              </p>
+            </div>
 
-            {/* Add new media link */}
-            <div className="rounded-lg border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-3 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
-              <input
-                type="text"
-                value={newMediaTitle}
-                onChange={(e) => setNewMediaTitle(e.target.value)}
-                placeholder="New link title (e.g. Ceramic Video)"
-                className="sm:col-span-3 min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs"
-              />
-              <select
-                value={newMediaType}
-                onChange={(e) => setNewMediaType(e.target.value as MediaItem['type'])}
-                className="sm:col-span-2 min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs"
-              >
-                <option value="brochure">Brochure</option>
-                <option value="catalogue">Catalogue</option>
-                <option value="pricelist">Price List</option>
-                <option value="video">Video</option>
-                <option value="location">Location</option>
-                <option value="review">Review</option>
-                <option value="other">Other</option>
-              </select>
-              <input
-                type="text"
-                value={newMediaUrl}
-                onChange={(e) => setNewMediaUrl(e.target.value)}
-                placeholder="https://... media URL"
-                className="sm:col-span-5 min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs font-mono"
-              />
+            {/* Existing Uploaded PDFs & Media Items */}
+            <div className="space-y-2">
+              {media.map((m, idx) => {
+                const isUploadedPdf = Boolean(m.fileId);
+                return (
+                  <div
+                    key={m.id || idx}
+                    className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950 p-2.5 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center"
+                  >
+                    <input
+                      type="text"
+                      value={m.title}
+                      onChange={(e) => {
+                        const n = [...media];
+                        n[idx] = { ...n[idx], title: e.target.value };
+                        setMedia(n);
+                      }}
+                      placeholder="Button Title"
+                      className="sm:col-span-4 min-h-[38px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs font-medium"
+                    />
+                    <select
+                      value={m.type}
+                      onChange={(e) => {
+                        const n = [...media];
+                        n[idx] = { ...n[idx], type: e.target.value as MediaItem['type'] };
+                        setMedia(n);
+                      }}
+                      className="sm:col-span-2 min-h-[38px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs"
+                    >
+                      <option value="pricelist">Price List</option>
+                      <option value="brochure">Brochure</option>
+                      <option value="catalogue">Catalogue</option>
+                      <option value="video">Video</option>
+                      <option value="location">Location</option>
+                      <option value="review">Review</option>
+                      <option value="other">Other</option>
+                    </select>
+
+                    {isUploadedPdf ? (
+                      <div className="sm:col-span-5 flex items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 min-h-[38px]">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="px-1.5 py-0.5 rounded bg-red-100 dark:bg-red-950 text-red-700 dark:text-red-300 text-[10px] font-bold shrink-0 inline-flex items-center gap-1">
+                            <FileText className="w-3 h-3" /> PDF
+                          </span>
+                          <span className="text-xs text-slate-700 dark:text-slate-200 truncate">
+                            {m.fileName || 'document.pdf'}
+                          </span>
+                          {m.sizeBytes ? (
+                            <span className="text-[11px] font-mono text-slate-400 shrink-0">
+                              {formatFileSize(m.sizeBytes)}
+                            </span>
+                          ) : null}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void handleDownloadUploadedPdf(m)}
+                          className="text-xs font-semibold text-red-600 hover:underline inline-flex items-center gap-1 shrink-0"
+                          title="Download / View PDF"
+                        >
+                          <Eye className="w-3.5 h-3.5" /> Open
+                        </button>
+                      </div>
+                    ) : (
+                      <input
+                        type="text"
+                        value={m.url}
+                        onChange={(e) => {
+                          const n = [...media];
+                          n[idx] = { ...n[idx], url: e.target.value };
+                          setMedia(n);
+                        }}
+                        placeholder="https://... or ./assets/..."
+                        className="sm:col-span-5 min-h-[38px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs font-mono"
+                      />
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteMediaItem(idx)}
+                      className="sm:col-span-1 min-h-[38px] rounded-lg border border-red-200 dark:border-red-900 text-red-600 flex items-center justify-center hover:bg-red-50 dark:hover:bg-red-950/30"
+                      aria-label="Delete media item"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Optional external link adder (Maps / Review / Video) */}
+            <div>
               <button
                 type="button"
-                onClick={handleAddMediaLink}
-                className="sm:col-span-2 min-h-[36px] rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold inline-flex items-center justify-center gap-1"
+                onClick={() => setShowAddLinkForm((v) => !v)}
+                className="text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white inline-flex items-center gap-1"
               >
-                <Plus className="w-3.5 h-3.5" /> Add Link
+                <Plus className="w-3.5 h-3.5" />
+                {showAddLinkForm ? 'Hide External Link Form' : 'Optional: Add Maps / Video / Review Link'}
               </button>
+
+              {showAddLinkForm && (
+                <div className="mt-2 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-3 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                  <input
+                    type="text"
+                    value={newMediaTitle}
+                    onChange={(e) => setNewMediaTitle(e.target.value)}
+                    placeholder="Title (e.g. Demo Video)"
+                    className="sm:col-span-3 min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs"
+                  />
+                  <select
+                    value={newMediaType}
+                    onChange={(e) => setNewMediaType(e.target.value as MediaItem['type'])}
+                    className="sm:col-span-2 min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs"
+                  >
+                    <option value="video">Video</option>
+                    <option value="location">Location</option>
+                    <option value="review">Review</option>
+                    <option value="other">Other</option>
+                  </select>
+                  <input
+                    type="text"
+                    value={newMediaUrl}
+                    onChange={(e) => setNewMediaUrl(e.target.value)}
+                    placeholder="https://..."
+                    className="sm:col-span-5 min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs font-mono"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleAddMediaLink()}
+                    className="sm:col-span-2 min-h-[36px] rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold inline-flex items-center justify-center gap-1"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Add Link
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 

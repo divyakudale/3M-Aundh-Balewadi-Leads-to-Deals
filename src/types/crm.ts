@@ -270,6 +270,9 @@ export interface MediaItem {
   title: string;
   type: 'brochure' | 'catalogue' | 'video' | 'location' | 'pricelist' | 'review' | 'other';
   url: string;
+  fileId?: string;
+  fileName?: string;
+  sizeBytes?: number;
 }
 
 export interface StudioConfig {

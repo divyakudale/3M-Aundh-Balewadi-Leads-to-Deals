@@ -23,12 +23,15 @@ import {
   Clock,
   Copy,
   Download,
+  Eye,
   FileText,
   MessageSquare,
   Phone,
   Plus,
   Send,
+  Share2,
   Trash2,
+  X,
 } from 'lucide-react';
 import { FollowUpModal } from '../components/FollowUpModal';
 import { useAuth } from '../hooks/useAuth';
@@ -36,6 +39,12 @@ import { useCRMData } from '../hooks/useCRMData';
 import { logActivity } from '../lib/activity';
 import { DEFAULT_ADVISORS, LOST_REASONS, QUOTATION_MAKER_URL } from '../lib/defaults';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import {
+  fetchPdfFromFirestore,
+  formatFileSize,
+  getPdfShareUrl,
+  triggerBlobDownload,
+} from '../lib/mediaStorage';
 import { canAssignLeads, canSoftDelete } from '../lib/permissions';
 import {
   addDaysIso,
@@ -90,6 +99,18 @@ export const LeadDetailPage: React.FC<LeadDetailPageProps> = ({
   const [lostReason, setLostReason] = useState(LOST_REASONS[0]);
   const [proposedFollowUp, setProposedFollowUp] = useState('');
   const [copiedBilling, setCopiedBilling] = useState(false);
+
+  // Uploaded PDF preview & share modal
+  const [loadingPdfId, setLoadingPdfId] = useState<string | null>(null);
+  const [previewPdf, setPreviewPdf] = useState<{
+    item: MediaItem;
+    title: string;
+    fileName: string;
+    sizeBytes: number;
+    blob: Blob;
+    file: File;
+    blobUrl: string;
+  } | null>(null);
 
   useEffect(() => {
     setDiscountDraft(lead?.discountGiven || '');
@@ -278,7 +299,16 @@ export const LeadDetailPage: React.FC<LeadDetailPageProps> = ({
     }
   };
 
-  const resolveMediaUrl = (rawUrl: string) => {
+  const resolveMediaUrl = (item: MediaItem) => {
+    if (item.fileId) {
+      return getPdfShareUrl(item.fileId);
+    }
+    const rawUrl =
+      item.type === 'location'
+        ? item.url || settings.studio.mapsLink
+        : item.type === 'review'
+          ? item.url || settings.studio.reviewLink
+          : item.url;
     if (!rawUrl) return '';
     if (rawUrl.startsWith('/') || rawUrl.startsWith('./')) {
       return new URL(rawUrl.replace(/^\//, './'), window.location.href).toString();
@@ -298,13 +328,7 @@ export const LeadDetailPage: React.FC<LeadDetailPageProps> = ({
 
   const handleSendMediaWhatsApp = async (item: MediaItem) => {
     if (!profile) return;
-    const link = resolveMediaUrl(
-      item.type === 'location'
-        ? item.url || settings.studio.mapsLink
-        : item.type === 'review'
-          ? item.url || settings.studio.reviewLink
-          : item.url
-    );
+    const link = resolveMediaUrl(item);
     const rawTemplate = getTemplateForMedia(item) || settings.templates.first_contact || '';
     const msg = fillTemplate(rawTemplate, {
       name: lead.name,
@@ -642,20 +666,52 @@ export const LeadDetailPage: React.FC<LeadDetailPageProps> = ({
           </div>
         </div>
 
-        {/* Dynamic One-Tap WhatsApp Media & Editable Templates */}
+        {/* Dynamic One-Tap WhatsApp Media, Uploaded PDFs & Editable Templates */}
         <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
-          <div className="text-xs font-medium text-slate-500">One-tap WhatsApp Media Links</div>
+          <div className="text-xs font-medium text-slate-500">
+            Brochures, Catalogues &amp; 1-Tap WhatsApp Share
+          </div>
           <div className="flex flex-wrap gap-2">
             {settings.media.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => void handleSendMediaWhatsApp(item)}
-                className="min-h-[38px] px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs font-semibold hover:border-emerald-500 transition-colors"
-                title={item.url}
-              >
-                {item.title}
-              </button>
+              <div key={item.id} className="inline-flex items-stretch">
+                <button
+                  type="button"
+                  onClick={() => void handleSendMediaWhatsApp(item)}
+                  className={`min-h-[38px] px-3 border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs font-semibold hover:border-emerald-500 transition-colors inline-flex items-center gap-1.5 ${
+                    item.fileId ? 'rounded-l-lg border-r-0' : 'rounded-lg'
+                  }`}
+                  title={item.fileId ? `Send ${item.title} on WhatsApp` : item.url}
+                >
+                  {item.fileId && <FileText className="w-3.5 h-3.5 text-red-600 shrink-0" />}
+                  <span>{item.title}</span>
+                  {item.sizeBytes ? (
+                    <span className="text-[10px] font-mono text-slate-400">
+                      ({formatFileSize(item.sizeBytes)})
+                    </span>
+                  ) : null}
+                </button>
+                {item.fileId && (
+                  <button
+                    type="button"
+                    disabled={loadingPdfId === item.fileId}
+                    onClick={async () => {
+                      if (!item.fileId) return;
+                      setLoadingPdfId(item.fileId);
+                      try {
+                        const pdf = await fetchPdfFromFirestore(item.fileId);
+                        const blobUrl = URL.createObjectURL(pdf.blob);
+                        setPreviewPdf({ item, ...pdf, blobUrl });
+                      } finally {
+                        setLoadingPdfId(null);
+                      }
+                    }}
+                    className="min-h-[38px] px-2.5 rounded-r-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-red-600 inline-flex items-center gap-1"
+                    title="View / Download / Share PDF file"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
             ))}
           </div>
 
@@ -1244,6 +1300,80 @@ export const LeadDetailPage: React.FC<LeadDetailPageProps> = ({
             setEditingFollowUp(null);
           }}
         />
+      )}
+
+      {/* Uploaded PDF Viewer & File Share Modal */}
+      {previewPdf && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-6">
+          <div className="w-full max-w-4xl h-[88vh] rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden shadow-2xl">
+            <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                  {previewPdf.title}
+                </div>
+                <div className="text-[11px] text-slate-500 font-mono truncate">
+                  {previewPdf.fileName} · {formatFileSize(previewPdf.sizeBytes)}
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {typeof navigator !== 'undefined' &&
+                  typeof navigator.canShare === 'function' &&
+                  navigator.canShare({ files: [previewPdf.file] }) && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await navigator.share({
+                            title: previewPdf.title,
+                            text: `${previewPdf.title} — ${settings.studio.name}`,
+                            files: [previewPdf.file],
+                          });
+                        } catch {
+                          // cancelled
+                        }
+                      }}
+                      className="min-h-[38px] px-3 rounded-lg bg-emerald-600 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                    >
+                      <Share2 className="w-3.5 h-3.5" />
+                      <span>Share PDF File</span>
+                    </button>
+                  )}
+                <button
+                  type="button"
+                  onClick={() => void handleSendMediaWhatsApp(previewPdf.item)}
+                  className="min-h-[38px] px-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-900 text-emerald-700 dark:text-emerald-300 text-xs font-semibold inline-flex items-center gap-1.5"
+                >
+                  <MessageSquare className="w-3.5 h-3.5" />
+                  <span>Send Link on WhatsApp</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => triggerBlobDownload(previewPdf.blob, previewPdf.fileName)}
+                  className="min-h-[38px] px-3 rounded-lg bg-red-600 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    URL.revokeObjectURL(previewPdf.blobUrl);
+                    setPreviewPdf(null);
+                  }}
+                  aria-label="Close PDF preview"
+                  className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <iframe
+              src={previewPdf.blobUrl}
+              title={previewPdf.title}
+              className="w-full flex-1 bg-white border-0"
+            />
+          </div>
+        </div>
       )}
     </div>
   );

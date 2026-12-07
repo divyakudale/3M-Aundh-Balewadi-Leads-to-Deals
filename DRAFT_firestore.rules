@@ -377,6 +377,28 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidMediaFile(data) {
+      return data.keys().hasAll(['title', 'type', 'fileName', 'mimeType', 'sizeBytes', 'chunkCount', 'uploadedBy', 'createdAt'])
+        && data.keys().hasOnly(['title', 'type', 'fileName', 'mimeType', 'sizeBytes', 'chunkCount', 'uploadedBy', 'createdAt'])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.type in ['brochure', 'catalogue', 'video', 'location', 'pricelist', 'review', 'other']
+        && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 180
+        && data.mimeType == 'application/pdf'
+        && data.sizeBytes is number && data.sizeBytes >= 1 && data.sizeBytes <= 20971520
+        && data.chunkCount is number && data.chunkCount >= 1 && data.chunkCount <= 60
+        && isValidId(data.uploadedBy)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMediaChunk(data) {
+      return data.keys().hasAll(['index', 'data', 'uploadedBy', 'createdAt'])
+        && data.keys().hasOnly(['index', 'data', 'uploadedBy', 'createdAt'])
+        && data.index is number && data.index >= 0 && data.index < 60
+        && data.data is string && data.data.size() >= 1 && data.data.size() <= 600000
+        && isValidId(data.uploadedBy)
+        && data.createdAt is timestamp;
+    }
+
     // ---------------------------------------------------------
     // Collection Rules
     // ---------------------------------------------------------
@@ -806,6 +828,38 @@ service cloud.firestore {
         && incoming().createdAt == request.time;
       allow update: if false;
       allow delete: if isValidId(trashId) && isOwner();
+    }
+
+    // Uploaded PDF Brochures, Catalogues & Price Lists (chunked storage)
+    match /mediaFiles/{fileId} {
+      allow get: if isValidId(fileId);
+      allow list: if isOwner();
+      allow create: if isValidId(fileId)
+        && isOwner()
+        && isValidMediaFile(incoming())
+        && incoming().uploadedBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(fileId)
+        && isOwner()
+        && isValidMediaFile(incoming())
+        && incoming().uploadedBy == existing().uploadedBy
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(fileId) && isOwner();
+
+      match /chunks/{chunkId} {
+        allow get: if isValidId(fileId)
+          && isValidId(chunkId)
+          && exists(/databases/$(database)/documents/mediaFiles/$(fileId));
+        allow create: if isValidId(fileId)
+          && isValidId(chunkId)
+          && isOwner()
+          && isValidMediaChunk(incoming())
+          && incoming().uploadedBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/mediaFiles/$(fileId));
+        allow update: if false;
+        allow delete: if isValidId(fileId) && isValidId(chunkId) && isOwner();
+      }
     }
   }
 }

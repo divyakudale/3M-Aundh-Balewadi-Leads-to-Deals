@@ -25,6 +25,7 @@ import { LeadsPage } from './pages/LeadsPage';
 import { LoginView } from './pages/LoginView';
 import { OwnerDashboardPage } from './pages/OwnerDashboardPage';
 import { PublicFormView } from './pages/PublicFormView';
+import { PublicPdfView } from './pages/PublicPdfView';
 import { QrPosterPage } from './pages/QrPosterPage';
 import { QuotationsPage } from './pages/QuotationsPage';
 import { ReportsPage } from './pages/ReportsPage';
@@ -291,10 +292,31 @@ export default function App() {
     return params.get('public') === '1' || window.location.pathname.endsWith('/form');
   });
 
+  const [pdfFileId, setPdfFileId] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('pdf');
+  });
+
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
     localStorage.setItem('3m_crm_theme', darkMode ? 'dark' : 'light');
   }, [darkMode]);
+
+  if (pdfFileId) {
+    return (
+      <ErrorBoundary>
+        <PublicPdfView
+          fileId={pdfFileId}
+          onBackToApp={() => {
+            const url = new URL(window.location.href);
+            url.searchParams.delete('pdf');
+            window.history.replaceState({}, '', url.toString());
+            setPdfFileId(null);
+          }}
+        />
+      </ErrorBoundary>
+    );
+  }
 
   if (publicMode) {
     return (
