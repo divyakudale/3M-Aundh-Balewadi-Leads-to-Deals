@@ -12,6 +12,11 @@ import { AlertTriangle, Check, Plus, Search, X } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useCRMData } from '../hooks/useCRMData';
 import { logActivity } from '../lib/activity';
+import {
+  detectCarModelMatch,
+  searchCarModelSuggestions,
+  type CarModelEntry,
+} from '../lib/carModels';
 import { DEFAULT_ADVISORS, LEAD_SOURCES } from '../lib/defaults';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { canAssignLeads } from '../lib/permissions';
@@ -62,13 +67,20 @@ export const AddLeadModal: React.FC<AddLeadModalProps> = ({
   const [customSvcPrice, setCustomSvcPrice] = useState('');
   const [savingCustomSvc, setSavingCustomSvc] = useState(false);
 
+  const initialModelMatch = useMemo(
+    () => detectCarModelMatch(convertingPublicLead?.car || ''),
+    [convertingPublicLead?.car]
+  );
+
   const [carModel, setCarModel] = useState(convertingPublicLead?.car || '');
-  const [segment, setSegment] = useState<CarSegment>('medium');
+  const [segment, setSegment] = useState<CarSegment>(initialModelMatch?.segment || 'medium');
+  const [matchedModel, setMatchedModel] = useState<CarModelEntry | null>(initialModelMatch);
+  const [showModelSuggestions, setShowModelSuggestions] = useState(false);
   const [source, setSource] = useState(convertingPublicLead ? 'Self-registered' : 'Walk-in');
 
   // Optional fields (collapsible)
   const [showMore, setShowMore] = useState(Boolean(convertingPublicLead));
-  const [carMake, setCarMake] = useState('');
+  const [carMake, setCarMake] = useState(initialModelMatch?.company || '');
   const [discountGiven, setDiscountGiven] = useState('');
   const [priority, setPriority] = useState<LeadPriority>('Warm');
   const [nextFollowUp, setNextFollowUp] = useState(
@@ -144,6 +156,34 @@ export const AddLeadModal: React.FC<AddLeadModalProps> = ({
       void checkDuplicatePhone(convertingPublicLead.phone);
     }
   }, [convertingPublicLead]);
+
+  const modelSuggestions = useMemo(
+    () => searchCarModelSuggestions(carModel, 8),
+    [carModel]
+  );
+
+  const handleCarModelChange = (nextVal: string) => {
+    setCarModel(nextVal);
+    setShowModelSuggestions(true);
+    const match = detectCarModelMatch(nextVal);
+    if (match) {
+      setSegment(match.segment);
+      setMatchedModel(match);
+      setCarMake((prev) =>
+        !prev.trim() || prev === matchedModel?.company ? match.company : prev
+      );
+    } else {
+      setMatchedModel(null);
+    }
+  };
+
+  const handleSelectModelSuggestion = (entry: CarModelEntry) => {
+    setCarModel(entry.model);
+    setSegment(entry.segment);
+    setCarMake(entry.company);
+    setMatchedModel(entry);
+    setShowModelSuggestions(false);
+  };
 
   const toggleService = (serviceName: string) => {
     setSelectedServices((prev) =>
@@ -421,57 +461,93 @@ export const AddLeadModal: React.FC<AddLeadModalProps> = ({
           )}
 
           {/* Required: Model, Segment, Source */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                Model *
-              </label>
-              <input
-                type="text"
-                required
-                value={carModel}
-                onChange={(e) => setCarModel(e.target.value)}
-                maxLength={60}
-                placeholder="e.g. Creta, BMW X3"
-                className="w-full min-h-[44px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
-              />
+          <div className="space-y-1.5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="relative">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  Model *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={carModel}
+                  onFocus={() => setShowModelSuggestions(true)}
+                  onBlur={() => {
+                    window.setTimeout(() => setShowModelSuggestions(false), 150);
+                  }}
+                  onChange={(e) => handleCarModelChange(e.target.value)}
+                  maxLength={60}
+                  placeholder="e.g. Creta, BMW X3"
+                  autoComplete="off"
+                  className="w-full min-h-[44px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+                />
+                {showModelSuggestions && carModel.trim().length > 0 && modelSuggestions.length > 0 && (
+                  <div className="absolute left-0 right-0 top-full mt-1 z-30 max-h-52 overflow-y-auto rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg divide-y divide-slate-100 dark:divide-slate-800">
+                    {modelSuggestions.map((entry) => (
+                      <button
+                        key={`${entry.company}-${entry.model}`}
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          handleSelectModelSuggestion(entry);
+                        }}
+                        className="w-full px-3 py-2 text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center justify-between gap-2"
+                      >
+                        <span className="truncate font-medium text-slate-900 dark:text-white">
+                          <span className="text-slate-500 dark:text-slate-400">{entry.company}</span>{' '}
+                          {entry.model}
+                        </span>
+                        <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                          {SEGMENT_LABELS[entry.segment]}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  Segment *
+                </label>
+                <select
+                  required
+                  value={segment}
+                  onChange={(e) => setSegment(e.target.value as CarSegment)}
+                  className="w-full min-h-[44px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-sm"
+                >
+                  {(['small', 'medium', 'large', 'xlarge'] as const).map((seg) => (
+                    <option key={seg} value={seg}>
+                      {SEGMENT_LABELS[seg]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  Source *
+                </label>
+                <select
+                  required
+                  value={source}
+                  onChange={(e) => setSource(e.target.value)}
+                  className="w-full min-h-[44px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-sm"
+                >
+                  {LEAD_SOURCES.map((src) => (
+                    <option key={src} value={src}>
+                      {src}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                Segment *
-              </label>
-              <select
-                required
-                value={segment}
-                onChange={(e) => setSegment(e.target.value as CarSegment)}
-                className="w-full min-h-[44px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-sm"
-              >
-                {(['small', 'medium', 'large', 'xlarge'] as const).map((seg) => (
-                  <option key={seg} value={seg}>
-                    {SEGMENT_LABELS[seg]}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                Source *
-              </label>
-              <select
-                required
-                value={source}
-                onChange={(e) => setSource(e.target.value)}
-                className="w-full min-h-[44px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-sm"
-              >
-                {LEAD_SOURCES.map((src) => (
-                  <option key={src} value={src}>
-                    {src}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {matchedModel && (
+              <p className="text-[11px] text-emerald-700 dark:text-emerald-400 font-medium">
+                Auto-selected {SEGMENT_LABELS[matchedModel.segment]} segment for {matchedModel.company} {matchedModel.model}
+              </p>
+            )}
           </div>
 
           {/* Required: Service / Treatment Interested In (PDF + Catalog + Custom Add) */}
