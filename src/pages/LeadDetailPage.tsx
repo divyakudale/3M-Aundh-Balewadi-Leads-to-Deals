@@ -45,9 +45,10 @@ import {
   getPdfShareUrl,
   triggerBlobDownload,
 } from '../lib/mediaStorage';
-import { canAssignLeads, canSoftDelete } from '../lib/permissions';
+import { canAssignLeads, canSoftDelete, formatRoleLabel } from '../lib/permissions';
 import {
   addDaysIso,
+  buildAdvisorOptions,
   calculateLeadScore,
   exportRowsToExcel,
   formatFullDateTime,
@@ -93,6 +94,8 @@ export const LeadDetailPage: React.FC<LeadDetailPageProps> = ({
   // Inline editable discount & custom template selector
   const [discountDraft, setDiscountDraft] = useState('');
   const [selectedTplKey, setSelectedTplKey] = useState('first_contact');
+  const [customAdvisorOpen, setCustomAdvisorOpen] = useState(false);
+  const [customAdvisorDraft, setCustomAdvisorDraft] = useState('');
 
   // Stage transition popups
   const [pendingStage, setPendingStage] = useState<string | null>(null);
@@ -116,15 +119,17 @@ export const LeadDetailPage: React.FC<LeadDetailPageProps> = ({
     setDiscountDraft(lead?.discountGiven || '');
   }, [lead?.discountGiven]);
 
-  const advisorOptions = useMemo(() => {
-    const base = settings.advisors && settings.advisors.length > 0 ? settings.advisors : DEFAULT_ADVISORS;
-    const merged = new Set<string>(base);
-    for (const m of team) {
-      if (m.active && m.name) merged.add(m.name);
-    }
-    if (lead?.attendedBy) merged.add(lead.attendedBy);
-    return Array.from(merged);
-  }, [settings.advisors, team, lead?.attendedBy]);
+  const advisorOptions = useMemo(
+    () =>
+      buildAdvisorOptions({
+        currentUserName: profile?.name,
+        team,
+        settingsAdvisors: settings.advisors,
+        fallbackAdvisors: DEFAULT_ADVISORS,
+        extraNames: [lead?.attendedBy],
+      }),
+    [profile?.name, settings.advisors, team, lead?.attendedBy]
+  );
 
   useEffect(() => {
     if (!leadId || !profile?.active) return;
@@ -1057,8 +1062,16 @@ export const LeadDetailPage: React.FC<LeadDetailPageProps> = ({
             <div>
               <label className="block text-xs font-medium text-slate-500 mb-1">Attended By</label>
               <select
-                value={lead.attendedBy || advisorOptions[0] || 'OK'}
-                onChange={(e) => void handleChangeAttendedBy(e.target.value)}
+                value={customAdvisorOpen ? '__custom__' : lead.attendedBy || advisorOptions[0] || DEFAULT_ADVISORS[0]}
+                onChange={(e) => {
+                  if (e.target.value === '__custom__') {
+                    setCustomAdvisorOpen(true);
+                    setCustomAdvisorDraft('');
+                  } else {
+                    setCustomAdvisorOpen(false);
+                    void handleChangeAttendedBy(e.target.value);
+                  }
+                }}
                 className="w-full min-h-[42px] rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 text-sm"
               >
                 {advisorOptions.map((adv) => (
@@ -1066,7 +1079,39 @@ export const LeadDetailPage: React.FC<LeadDetailPageProps> = ({
                     {adv}
                   </option>
                 ))}
+                <option value="__custom__">+ Add / Enter Another Name...</option>
               </select>
+              {customAdvisorOpen && (
+                <div className="mt-1.5 flex gap-1.5">
+                  <input
+                    type="text"
+                    value={customAdvisorDraft}
+                    onChange={(e) => setCustomAdvisorDraft(e.target.value)}
+                    placeholder="Enter person's name..."
+                    maxLength={80}
+                    className="flex-1 min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const trimmed = customAdvisorDraft.trim().slice(0, 80);
+                      if (!trimmed) return;
+                      setCustomAdvisorOpen(false);
+                      void handleChangeAttendedBy(trimmed);
+                    }}
+                    className="min-h-[36px] px-2.5 rounded-lg bg-red-600 text-white text-xs font-semibold"
+                  >
+                    Save
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCustomAdvisorOpen(false)}
+                    className="min-h-[36px] px-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
             </div>
 
             <div>
@@ -1094,7 +1139,7 @@ export const LeadDetailPage: React.FC<LeadDetailPageProps> = ({
                     .filter((m) => m.active)
                     .map((m) => (
                       <option key={m.uid} value={m.uid}>
-                        {m.name} ({m.role})
+                        {m.name} ({formatRoleLabel(m.role)})
                       </option>
                     ))}
                 </select>

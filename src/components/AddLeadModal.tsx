@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   addDoc,
   collection,
+  deleteDoc,
   doc,
   getDoc,
   serverTimestamp,
@@ -19,9 +20,9 @@ import {
 } from '../lib/carModels';
 import { DEFAULT_ADVISORS, LEAD_SOURCES } from '../lib/defaults';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { canAssignLeads } from '../lib/permissions';
 import {
   addDaysIso,
+  buildAdvisorOptions,
   calculateLeadScore,
   cleanPhone10,
   formatINR,
@@ -90,24 +91,28 @@ export const AddLeadModal: React.FC<AddLeadModalProps> = ({
   const [budget, setBudget] = useState('');
   const [bestTimeToCall, setBestTimeToCall] = useState('');
   const [referredBy, setReferredBy] = useState('');
-  const [assignedTo, setAssignedTo] = useState(profile?.uid || '');
 
-  const advisorOptions = useMemo(() => {
-    const base = settings.advisors && settings.advisors.length > 0 ? settings.advisors : DEFAULT_ADVISORS;
-    const merged = new Set<string>(base);
-    for (const m of team) {
-      if (m.active && m.name) merged.add(m.name);
-    }
-    return Array.from(merged);
-  }, [settings.advisors, team]);
+  const advisorOptions = useMemo(
+    () =>
+      buildAdvisorOptions({
+        currentUserName: profile?.name,
+        team,
+        settingsAdvisors: settings.advisors,
+        fallbackAdvisors: DEFAULT_ADVISORS,
+      }),
+    [profile?.name, settings.advisors, team]
+  );
 
-  const [attendedBy, setAttendedBy] = useState<string>(() => {
-    if (profile?.name) {
-      const matched = DEFAULT_ADVISORS.find((a) => a.toLowerCase() === profile.name.toLowerCase());
-      if (matched) return matched;
+  const [attendedBy, setAttendedBy] = useState<string>(
+    () => profile?.name?.trim() || advisorOptions[0] || DEFAULT_ADVISORS[0]
+  );
+  const [customAttendedBy, setCustomAttendedBy] = useState('');
+
+  useEffect(() => {
+    if (!attendedBy && (profile?.name?.trim() || advisorOptions[0])) {
+      setAttendedBy(profile?.name?.trim() || advisorOptions[0]);
     }
-    return DEFAULT_ADVISORS[0];
-  });
+  }, [attendedBy, profile?.name, advisorOptions]);
 
   const [tagsInput, setTagsInput] = useState('');
   const [firstNote, setFirstNote] = useState(convertingPublicLead?.message || '');
@@ -138,6 +143,17 @@ export const AddLeadModal: React.FC<AddLeadModalProps> = ({
       const snap = await getDoc(doc(db, 'phones', cleaned));
       if (snap.exists()) {
         const data = snap.data() as { leadId: string; name: string };
+        try {
+          const leadSnap = await getDoc(doc(db, 'leads', data.leadId));
+          if (!leadSnap.exists() || leadSnap.data()?.deleted === true) {
+            // Referenced lead was deleted — clean up stale phone index so number can be re-added
+            await deleteDoc(doc(db, 'phones', cleaned)).catch(() => {});
+            setDuplicate(null);
+            return null;
+          }
+        } catch {
+          // If staff cannot read another user's active lead, treat as active duplicate
+        }
         setDuplicate(data);
         return data;
       }
@@ -243,8 +259,16 @@ export const AddLeadModal: React.FC<AddLeadModalProps> = ({
       setError('Car model is required.');
       return;
     }
+    const resolvedAttendedBy = (
+      attendedBy === '__custom__' ? customAttendedBy : attendedBy
+    ).trim();
+
     if (!source) {
       setError('Source is required.');
+      return;
+    }
+    if (attendedBy === '__custom__' && !resolvedAttendedBy) {
+      setError('Enter the name of the person who attended this customer.');
       return;
     }
 
@@ -278,8 +302,9 @@ export const AddLeadModal: React.FC<AddLeadModalProps> = ({
         settings.scoreRules
       );
 
-      const assigneeUid = canAssignLeads(profile.role) && assignedTo ? assignedTo : profile.uid;
       const scheduledDate = nextFollowUp || todayIso();
+
+      const finalAttendedBy = (resolvedAttendedBy || profile.name || DEFAULT_ADVISORS[0]).slice(0, 80);
 
       const leadPayload: Record<string, unknown> = {
         name: cleanName.slice(0, 120),
@@ -297,8 +322,8 @@ export const AddLeadModal: React.FC<AddLeadModalProps> = ({
         priorityMode: 'manual',
         score,
         tags,
-        assignedTo: assigneeUid,
-        attendedBy: attendedBy.slice(0, 80),
+        assignedTo: profile.uid,
+        attendedBy: finalAttendedBy,
         createdBy: profile.uid,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -329,7 +354,7 @@ export const AddLeadModal: React.FC<AddLeadModalProps> = ({
         byName: profile.name,
         type: 'created',
         from: '',
-        to: `New (${source}) · Attended by ${attendedBy}`,
+        to: `New (${source}) · Attended by ${finalAttendedBy}`,
         createdAt: serverTimestamp(),
       });
 
@@ -550,6 +575,40 @@ export const AddLeadModal: React.FC<AddLeadModalProps> = ({
             )}
           </div>
 
+          {/* Attended By (signed-in user first, with option to add any other name) */}
+          <div className="space-y-1.5">
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+              Attended By
+            </label>
+            <select
+              value={attendedBy}
+              onChange={(e) => {
+                setAttendedBy(e.target.value);
+                if (e.target.value !== '__custom__') setCustomAttendedBy('');
+              }}
+              className="w-full min-h-[44px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-sm"
+            >
+              {advisorOptions.map((adv) => (
+                <option key={adv} value={adv}>
+                  {adv}
+                </option>
+              ))}
+              <option value="__custom__">+ Add / Enter Another Name...</option>
+            </select>
+            {attendedBy === '__custom__' && (
+              <input
+                type="text"
+                required
+                value={customAttendedBy}
+                onChange={(e) => setCustomAttendedBy(e.target.value)}
+                placeholder="Enter person's name (e.g. Rahul, Siddesh...)"
+                maxLength={80}
+                autoFocus
+                className="w-full min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
+              />
+            )}
+          </div>
+
           {/* Required: Service / Treatment Interested In (PDF + Catalog + Custom Add) */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
@@ -722,7 +781,7 @@ export const AddLeadModal: React.FC<AddLeadModalProps> = ({
           >
             {showMore
               ? 'Hide optional car & follow-up fields'
-              : '+ Add discount, priority, follow-up, attended by & notes'}
+              : '+ Add discount, priority, follow-up, referral & notes'}
           </button>
 
           {showMore && (
@@ -822,63 +881,23 @@ export const AddLeadModal: React.FC<AddLeadModalProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs text-slate-600 dark:text-slate-400 mb-1">
-                    Attended By / Advisor
-                  </label>
-                  <select
-                    value={attendedBy}
-                    onChange={(e) => setAttendedBy(e.target.value)}
-                    className="w-full min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-sm"
-                  >
-                    {advisorOptions.map((adv) => (
-                      <option key={adv} value={adv}>
-                        {adv}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs text-slate-600 dark:text-slate-400 mb-1">
-                    Referred By Customer
-                  </label>
-                  <select
-                    value={referredBy}
-                    onChange={(e) => setReferredBy(e.target.value)}
-                    className="w-full min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-sm"
-                  >
-                    <option value="">None</option>
-                    {referralNames.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              <div>
+                <label className="block text-xs text-slate-600 dark:text-slate-400 mb-1">
+                  Referred By Customer
+                </label>
+                <select
+                  value={referredBy}
+                  onChange={(e) => setReferredBy(e.target.value)}
+                  className="w-full min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-sm"
+                >
+                  <option value="">None</option>
+                  {referralNames.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
               </div>
-
-              {canAssignLeads(profile?.role) && (
-                <div>
-                  <label className="block text-xs text-slate-600 dark:text-slate-400 mb-1">
-                    Assign To (CRM Login Account)
-                  </label>
-                  <select
-                    value={assignedTo}
-                    onChange={(e) => setAssignedTo(e.target.value)}
-                    className="w-full min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-sm"
-                  >
-                    {team
-                      .filter((m) => m.active)
-                      .map((m) => (
-                        <option key={m.uid} value={m.uid}>
-                          {m.name} ({m.role})
-                        </option>
-                      ))}
-                  </select>
-                </div>
-              )}
 
               <div>
                 <label className="block text-xs text-slate-600 dark:text-slate-400 mb-1">

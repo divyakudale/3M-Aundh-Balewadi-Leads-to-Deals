@@ -26,6 +26,7 @@ import {
   canManageUsersAndSettings,
   canViewOwnerDashboard,
   canViewReports,
+  formatRoleLabel,
 } from '../lib/permissions';
 import type { AppLanguage } from '../types/crm';
 import { OfflineIndicator, PWAInstallButton } from './PWAInstallButton';
@@ -169,8 +170,8 @@ export const Shell: React.FC<ShellProps> = ({
             <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">
               {profile?.name}
             </div>
-            <div className="text-xs text-slate-500 dark:text-slate-400 capitalize">
-              {profile?.role}
+            <div className="text-xs text-slate-500 dark:text-slate-400">
+              {formatRoleLabel(profile?.role)}
             </div>
           </div>
 
@@ -358,7 +359,7 @@ export const Shell: React.FC<ShellProps> = ({
             <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
               <div>
                 <div className="text-sm font-semibold text-slate-900 dark:text-white">{profile?.name}</div>
-                <div className="text-xs text-slate-500 capitalize">{profile?.role}</div>
+                <div className="text-xs text-slate-500">{formatRoleLabel(profile?.role)}</div>
               </div>
               <button
                 type="button"

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { addDoc, collection, deleteDoc, doc, serverTimestamp, updateDoc } from 'firebase/firestore';
+import { addDoc, collection, deleteDoc, doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { AddLeadModal } from './components/AddLeadModal';
 import { CallOutcomeModal } from './components/CallOutcomeModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -11,6 +11,7 @@ import { useOwnerSixPmReport } from './hooks/useOwnerSixPmReport';
 import { logActivity } from './lib/activity';
 import { QUOTATION_MAKER_URL } from './lib/defaults';
 import { db } from './lib/firebase';
+import { cleanPhone10, isValidPhone10 } from './lib/utils';
 import {
   canManageCustomers,
   canManageUsersAndSettings,
@@ -133,10 +134,14 @@ const CRMAppInner: React.FC<{
     const lead = leads.find((l) => l.id === leadId);
     if (!lead) return;
     const nowIso = new Date().toISOString();
+    const phone10 = cleanPhone10(lead.phone);
     await updateDoc(doc(db, 'leads', leadId), {
       deleted: true,
       updatedAt: serverTimestamp(),
     });
+    if (isValidPhone10(phone10)) {
+      await deleteDoc(doc(db, 'phones', phone10)).catch(() => {});
+    }
     const trashRef = await addDoc(collection(db, 'trash'), {
       entity: 'lead',
       originalId: leadId,
@@ -165,6 +170,13 @@ const CRMAppInner: React.FC<{
         window.clearTimeout(timer);
         setUndoBanner(null);
         void updateDoc(doc(db, 'leads', leadId), { deleted: false, updatedAt: serverTimestamp() });
+        if (isValidPhone10(phone10)) {
+          void setDoc(doc(db, 'phones', phone10), {
+            leadId,
+            name: lead.name.slice(0, 120),
+            createdAt: serverTimestamp(),
+          }).catch(() => {});
+        }
         void deleteDoc(doc(db, 'trash', trashRef.id)).catch(() => {});
       },
     });

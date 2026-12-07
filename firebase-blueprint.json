@@ -7,7 +7,7 @@
       "properties": {
         "name": { "type": "string", "minLength": 1, "maxLength": 100 },
         "email": { "type": "string", "format": "email", "maxLength": 150 },
-        "role": { "type": "string", "enum": ["owner", "manager", "staff"] },
+        "role": { "type": "string", "enum": ["owner", "co_owner", "admin", "manager", "staff"] },
         "active": { "type": "boolean" },
         "language": { "type": "string", "enum": ["en", "hi", "mr"] },
         "createdAt": { "type": "string", "format": "date-time" }
@@ -16,12 +16,12 @@
     },
     "StaffInvite": {
       "title": "StaffInvite",
-      "description": "Owner-created invite allowing a staff/manager to sign in with Google and claim their role.",
+      "description": "Admin/Owner-created invite allowing a team member to sign in with Google and claim their role.",
       "type": "object",
       "properties": {
         "name": { "type": "string", "minLength": 1, "maxLength": 100 },
         "email": { "type": "string", "format": "email", "maxLength": 150 },
-        "role": { "type": "string", "enum": ["owner", "manager", "staff"] },
+        "role": { "type": "string", "enum": ["owner", "co_owner", "admin", "manager", "staff"] },
         "active": { "type": "boolean" },
         "invitedBy": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" }
@@ -34,7 +34,7 @@
       "type": "object",
       "properties": {
         "name": { "type": "string", "minLength": 1, "maxLength": 100 },
-        "role": { "type": "string", "enum": ["owner", "manager", "staff"] },
+        "role": { "type": "string", "enum": ["owner", "co_owner", "admin", "manager", "staff"] },
         "active": { "type": "boolean" }
       },
       "required": ["name", "role", "active"]

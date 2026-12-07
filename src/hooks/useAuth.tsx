@@ -10,13 +10,14 @@ import {
 import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import {
   auth,
-  BOOTSTRAP_OWNER_EMAIL,
+  BOOTSTRAP_ADMIN_EMAIL,
   db,
   handleFirestoreError,
   OperationType,
   testConnection,
 } from '../lib/firebase';
 import { ensureDefaultSettings } from '../lib/defaults';
+import { canManageUsersAndSettings } from '../lib/permissions';
 import type { AppLanguage, UserProfile } from '../types/crm';
 
 interface AuthContextValue {
@@ -53,45 +54,45 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const userRef = doc(db, 'users', user.uid);
         const snap = await getDoc(userRef);
 
-        const isBootstrapOwner =
+        const isBootstrapAdmin =
           Boolean(user.email) &&
-          user.email!.toLowerCase() === BOOTSTRAP_OWNER_EMAIL.toLowerCase() &&
+          user.email!.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase() &&
           user.emailVerified;
 
         if (snap.exists()) {
           const data = snap.data() as Omit<UserProfile, 'uid'>;
-          if (!data.active || (isBootstrapOwner && data.role !== 'owner')) {
-            if (isBootstrapOwner) {
-              await updateDoc(userRef, { active: true, role: 'owner' });
+          if (!data.active || (isBootstrapAdmin && data.role !== 'admin')) {
+            if (isBootstrapAdmin) {
+              await updateDoc(userRef, { active: true, role: 'admin' });
               await setDoc(doc(db, 'team', user.uid), {
-                name: data.name || user.displayName || 'Studio Owner',
-                role: 'owner',
+                name: data.name || user.displayName || 'Studio Admin',
+                role: 'admin',
                 active: true,
               });
-              setProfile({ uid: user.uid, ...data, active: true, role: 'owner' });
+              setProfile({ uid: user.uid, ...data, active: true, role: 'admin' });
               void ensureDefaultSettings();
             } else {
               await signOut(auth);
               setProfile(null);
               setAuthError(
-                user.email?.toLowerCase() === BOOTSTRAP_OWNER_EMAIL.toLowerCase()
-                  ? 'Owner account is deactivated. Click "Continue with Google" to reactivate and sign in.'
-                  : 'Your account is currently deactivated. Contact the studio owner.'
+                user.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase()
+                  ? 'Admin account is deactivated. Click "Continue with Google" to reactivate and sign in.'
+                  : 'Your account is currently deactivated. Contact the studio Admin or Owner.'
               );
               setAuthReady(true);
               return;
             }
           } else {
             setProfile({ uid: user.uid, ...data });
-            if (data.role === 'owner') {
+            if (canManageUsersAndSettings(data.role)) {
               void ensureDefaultSettings();
             }
           }
-        } else if (isBootstrapOwner && user.email) {
+        } else if (isBootstrapAdmin && user.email) {
           const newProfile: Omit<UserProfile, 'uid'> = {
-            name: user.displayName || 'Studio Owner',
+            name: user.displayName || 'Studio Admin',
             email: user.email.toLowerCase(),
-            role: 'owner',
+            role: 'admin',
             active: true,
             language: 'en',
             createdAt: serverTimestamp(),
@@ -99,7 +100,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           await setDoc(userRef, newProfile);
           await setDoc(doc(db, 'team', user.uid), {
             name: newProfile.name,
-            role: 'owner',
+            role: 'admin',
             active: true,
           });
           await ensureDefaultSettings();
@@ -128,14 +129,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             await signOut(auth);
             setProfile(null);
             setAuthError(
-              `No active staff invite or account found for ${inviteEmail}. Ask the Studio Owner to invite this email under Settings → Team.`
+              `No active invite or account found for ${inviteEmail}. Ask the Studio Admin or Owner to invite this email under Settings → Team.`
             );
           }
         } else {
           await signOut(auth);
           setProfile(null);
           setAuthError(
-            'No active staff profile found for this account. Staff accounts must be invited or created by the Studio Owner.'
+            'No active staff profile found for this account. Accounts must be invited or created by the Studio Admin or Owner.'
           );
         }
       } catch (err) {

@@ -30,7 +30,7 @@ service cloud.firestore {
       return phone is string && phone.size() == 10 && phone.matches('^[0-9]{10}$');
     }
 
-    function isBootstrapOwner() {
+    function isBootstrapAdmin() {
       return isSignedIn()
         && request.auth.token.email == 'divyakudale8@gmail.com'
         && request.auth.token.email_verified == true;
@@ -46,15 +46,15 @@ service cloud.firestore {
 
     function isActiveUser() {
       return isSignedIn() && (
-        isBootstrapOwner() ||
+        isBootstrapAdmin() ||
         (userDocExists() && userDoc().active == true)
       );
     }
 
-    function isOwner() {
+    function isAdminOrOwner() {
       return isSignedIn() && (
-        isBootstrapOwner() ||
-        (userDocExists() && userDoc().active == true && userDoc().role == 'owner')
+        isBootstrapAdmin() ||
+        (userDocExists() && userDoc().active == true && userDoc().role in ['owner', 'co_owner', 'admin'])
       );
     }
 
@@ -63,7 +63,7 @@ service cloud.firestore {
     }
 
     function isOwnerOrManager() {
-      return isOwner() || isManager();
+      return isAdminOrOwner() || isManager();
     }
 
     function isSelf(userId) {
@@ -78,7 +78,7 @@ service cloud.firestore {
         && data.keys().hasOnly(['name', 'email', 'role', 'active', 'language', 'createdAt'])
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 150
-        && data.role in ['owner', 'manager', 'staff']
+        && data.role in ['owner', 'co_owner', 'admin', 'manager', 'staff']
         && data.active is bool
         && data.language in ['en', 'hi', 'mr']
         && data.createdAt is timestamp;
@@ -93,7 +93,7 @@ service cloud.firestore {
         && data.keys().hasOnly(['name', 'email', 'role', 'active', 'invitedBy', 'createdAt'])
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 150
-        && data.role in ['owner', 'manager', 'staff']
+        && data.role in ['owner', 'co_owner', 'admin', 'manager', 'staff']
         && data.active is bool
         && isValidId(data.invitedBy)
         && data.createdAt is timestamp;
@@ -103,7 +103,7 @@ service cloud.firestore {
       return data.keys().hasAll(['name', 'role', 'active'])
         && data.keys().hasOnly(['name', 'role', 'active'])
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
-        && data.role in ['owner', 'manager', 'staff']
+        && data.role in ['owner', 'co_owner', 'admin', 'manager', 'staff']
         && data.active is bool;
     }
 
@@ -408,28 +408,28 @@ service cloud.firestore {
       allow get: if true;
     }
 
-    // Staff Invites (Owner manages; verified invitee can read only their own invite by email)
+    // Staff Invites (Admin/Owner manages; verified invitee can read only their own invite by email)
     match /staffInvites/{inviteEmail} {
       allow get: if isValidEmailKey(inviteEmail) && (
-        isOwner() ||
+        isAdminOrOwner() ||
         (isSignedIn() && request.auth.token.email_verified == true && request.auth.token.email.lower() == inviteEmail)
       );
-      allow list: if isOwner();
+      allow list: if isAdminOrOwner();
       allow create: if isValidEmailKey(inviteEmail)
-        && isOwner()
+        && isAdminOrOwner()
         && isValidStaffInvite(incoming())
         && incoming().email.lower() == inviteEmail
         && incoming().invitedBy == request.auth.uid
         && incoming().createdAt == request.time;
       allow update: if isValidEmailKey(inviteEmail)
-        && isOwner()
+        && isAdminOrOwner()
         && isValidStaffInvite(incoming())
         && incoming().createdAt == existing().createdAt
         && incoming().invitedBy == existing().invitedBy;
-      allow delete: if isValidEmailKey(inviteEmail) && isOwner();
+      allow delete: if isValidEmailKey(inviteEmail) && isAdminOrOwner();
     }
 
-    // Users (PII isolated: self, Manager, Owner only)
+    // Users (PII isolated: self, Manager, Admin, Owner only)
     match /users/{userId} {
       function hasValidStaffInvite() {
         return isSignedIn()
@@ -448,8 +448,8 @@ service cloud.firestore {
         && isValidUser(incoming())
         && incoming().createdAt == request.time
         && (
-          isOwner() ||
-          (isBootstrapOwner() && isSelf(userId) && incoming().role == 'owner' && incoming().active == true) ||
+          isAdminOrOwner() ||
+          (isBootstrapAdmin() && isSelf(userId) && incoming().role == 'admin' && incoming().active == true) ||
           (hasValidStaffInvite() && isSelf(userId) && incoming().email.lower() == request.auth.token.email.lower() && incoming().role == invitedData().role && incoming().active == true)
         );
       allow update: if isValidId(userId)
@@ -457,10 +457,11 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().email == existing().email
         && (
-          isOwner() ||
+          isAdminOrOwner() ||
+          (isBootstrapAdmin() && isSelf(userId) && incoming().role == 'admin' && incoming().active == true) ||
           (isSelf(userId) && isActiveUser() && incoming().diff(existing()).affectedKeys().hasOnly(['language']))
         );
-      allow delete: if isValidId(userId) && isOwner();
+      allow delete: if isValidId(userId) && isAdminOrOwner();
     }
 
     // Team Directory (non-PII names/roles for assignee pickers)
@@ -481,11 +482,11 @@ service cloud.firestore {
       allow create, update: if isValidId(userId)
         && isValidTeamMember(incoming())
         && (
-          isOwner() ||
-          (isBootstrapOwner() && isSelf(userId) && incoming().role == 'owner' && incoming().active == true) ||
+          isAdminOrOwner() ||
+          (isBootstrapAdmin() && isSelf(userId) && incoming().role == 'admin' && incoming().active == true) ||
           (hasValidStaffInviteForTeam() && isSelf(userId) && incoming().role == invitedTeamData().role && incoming().active == true)
         );
-      allow delete: if isValidId(userId) && isOwner();
+      allow delete: if isValidId(userId) && isAdminOrOwner();
     }
 
     // Leads + Subcollections
@@ -530,7 +531,7 @@ service cloud.firestore {
             ])
           )
         );
-      allow delete: if isValidId(leadId) && isOwner();
+      allow delete: if isValidId(leadId) && isAdminOrOwner();
 
       match /calls/{callId} {
         function parentLead() {
@@ -546,7 +547,7 @@ service cloud.firestore {
           && incoming().createdAt == request.time
           && exists(/databases/$(database)/documents/leads/$(leadId))
           && (isOwnerOrManager() || parentLead().createdBy == request.auth.uid || parentLead().assignedTo == request.auth.uid);
-        allow delete: if isValidId(leadId) && isValidId(callId) && isOwner();
+        allow delete: if isValidId(leadId) && isValidId(callId) && isAdminOrOwner();
       }
 
       match /history/{historyId} {
@@ -563,12 +564,17 @@ service cloud.firestore {
           && incoming().createdAt == request.time
           && exists(/databases/$(database)/documents/leads/$(leadId))
           && (isOwnerOrManager() || parentLead().createdBy == request.auth.uid || parentLead().assignedTo == request.auth.uid);
-        allow delete: if isValidId(leadId) && isValidId(historyId) && isOwner();
+        allow delete: if isValidId(leadId) && isValidId(historyId) && isAdminOrOwner();
       }
     }
 
     // Phones Duplicate Lookup Index (get only for staff, no list scraping)
     match /phones/{phone10} {
+      function isReferencedLeadDeleted() {
+        return !exists(/databases/$(database)/documents/leads/$(existing().leadId))
+          || get(/databases/$(database)/documents/leads/$(existing().leadId)).data.deleted == true;
+      }
+
       allow get: if isValidPhone10(phone10) && isActiveUser();
       allow list: if isOwnerOrManager();
       allow create: if isValidPhone10(phone10)
@@ -576,10 +582,11 @@ service cloud.firestore {
         && isValidPhoneIndex(incoming())
         && incoming().createdAt == request.time;
       allow update: if isValidPhone10(phone10)
-        && isOwnerOrManager()
         && isValidPhoneIndex(incoming())
-        && incoming().createdAt == existing().createdAt;
-      allow delete: if isValidPhone10(phone10) && isOwnerOrManager();
+        && incoming().createdAt == existing().createdAt
+        && (isOwnerOrManager() || (isActiveUser() && isReferencedLeadDeleted()));
+      allow delete: if isValidPhone10(phone10)
+        && (isOwnerOrManager() || (isActiveUser() && isReferencedLeadDeleted()));
     }
 
     // Public Lead Form (create-only by public, never readable by public)
@@ -627,7 +634,7 @@ service cloud.firestore {
             ])
           )
         );
-      allow delete: if isValidId(appointmentId) && isOwner();
+      allow delete: if isValidId(appointmentId) && isAdminOrOwner();
     }
 
     // Non-PII Slot Locks (prevents double booking across bays)
@@ -675,7 +682,7 @@ service cloud.firestore {
             ])
           )
         );
-      allow delete: if isValidId(quotationId) && isOwner();
+      allow delete: if isValidId(quotationId) && isAdminOrOwner();
     }
 
     // Payments
@@ -692,10 +699,10 @@ service cloud.firestore {
         && incoming().receivedBy == request.auth.uid
         && incoming().createdAt == request.time
         && exists(/databases/$(database)/documents/leads/$(incoming().leadId));
-      allow update, delete: if isValidId(paymentId) && isOwner();
+      allow update, delete: if isValidId(paymentId) && isAdminOrOwner();
     }
 
-    // Customers & Services Subcollection (PII restricted to Owner/Manager)
+    // Customers & Services Subcollection (PII restricted to Admin/Owner/Manager)
     match /customers/{customerId} {
       allow get, list: if isOwnerOrManager();
       allow create: if isValidId(customerId)
@@ -709,7 +716,7 @@ service cloud.firestore {
         && isValidCustomer(incoming())
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(customerId) && isOwner();
+      allow delete: if isValidId(customerId) && isAdminOrOwner();
 
       match /services/{serviceId} {
         allow get, list: if isValidId(customerId) && isOwnerOrManager();
@@ -723,7 +730,7 @@ service cloud.firestore {
           && isValidCustomerService(incoming())
           && incoming().createdAt == existing().createdAt
           && incoming().diff(existing()).affectedKeys().hasOnly(['reminderSent', 'nextServiceDue']);
-        allow delete: if isValidId(customerId) && isValidId(serviceId) && isOwner();
+        allow delete: if isValidId(customerId) && isValidId(serviceId) && isAdminOrOwner();
       }
     }
 
@@ -733,7 +740,7 @@ service cloud.firestore {
       allow create, update: if isValidId(customerId)
         && isOwnerOrManager()
         && isValidReferralName(incoming());
-      allow delete: if isValidId(customerId) && isOwner();
+      allow delete: if isValidId(customerId) && isAdminOrOwner();
     }
 
     // Referrals
@@ -750,7 +757,7 @@ service cloud.firestore {
         && incoming().createdBy == existing().createdBy
         && incoming().createdAt == existing().createdAt
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'rewardGiven', 'rewardNote']);
-      allow delete: if isValidId(referralId) && isOwner();
+      allow delete: if isValidId(referralId) && isAdminOrOwner();
     }
 
     // Studio Settings
@@ -760,10 +767,10 @@ service cloud.firestore {
       }
       allow get, list: if isActiveUser();
       allow create, update: if isAllowedSettingKey(settingKey)
-        && isOwner()
+        && isAdminOrOwner()
         && incoming().keys().size() <= 30
         && incoming().updatedAt == request.time;
-      allow delete: if isAllowedSettingKey(settingKey) && isOwner();
+      allow delete: if isAllowedSettingKey(settingKey) && isAdminOrOwner();
     }
 
     // Custom Services & Treatments added by active team members
@@ -784,12 +791,12 @@ service cloud.firestore {
         && isValidCustomService(incoming())
         && incoming().createdBy == request.auth.uid
         && incoming().createdAt == request.time;
-      allow update, delete: if isValidId(serviceId) && isOwner();
+      allow update, delete: if isValidId(serviceId) && isAdminOrOwner();
     }
 
     // Immutable Activity Audit Log
     match /activity/{activityId} {
-      allow get, list: if isOwner();
+      allow get, list: if isAdminOrOwner();
       allow create: if isValidId(activityId)
         && isActiveUser()
         && isValidActivity(incoming())
@@ -798,7 +805,7 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // Owner-Only Daily Report Configuration
+    // Owner, Co-Owner & Admin Daily Report Configuration
     match /ownerConfig/{configId} {
       function isValidOwnerConfig(data) {
         return data.keys().hasAll(['ownerWhatsapp', 'reportTime', 'autoSendAtSixPm', 'updatedAt'])
@@ -810,41 +817,41 @@ service cloud.firestore {
           && (!('lastSentAt' in data) || (data.lastSentAt is string && data.lastSentAt.size() <= 40))
           && data.updatedAt is timestamp;
       }
-      allow get, list: if isOwner();
+      allow get, list: if isAdminOrOwner();
       allow create, update: if isValidId(configId)
-        && isOwner()
+        && isAdminOrOwner()
         && isValidOwnerConfig(incoming())
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(configId) && isOwner();
+      allow delete: if isValidId(configId) && isAdminOrOwner();
     }
 
     // Recycle Bin
     match /trash/{trashId} {
-      allow get, list: if isOwner();
+      allow get, list: if isAdminOrOwner();
       allow create: if isValidId(trashId)
         && isOwnerOrManager()
         && isValidTrash(incoming())
         && incoming().deletedBy == request.auth.uid
         && incoming().createdAt == request.time;
       allow update: if false;
-      allow delete: if isValidId(trashId) && isOwner();
+      allow delete: if isValidId(trashId) && isAdminOrOwner();
     }
 
     // Uploaded PDF Brochures, Catalogues & Price Lists (chunked storage)
     match /mediaFiles/{fileId} {
       allow get: if isValidId(fileId);
-      allow list: if isOwner();
+      allow list: if isAdminOrOwner();
       allow create: if isValidId(fileId)
-        && isOwner()
+        && isAdminOrOwner()
         && isValidMediaFile(incoming())
         && incoming().uploadedBy == request.auth.uid
         && incoming().createdAt == request.time;
       allow update: if isValidId(fileId)
-        && isOwner()
+        && isAdminOrOwner()
         && isValidMediaFile(incoming())
         && incoming().uploadedBy == existing().uploadedBy
         && incoming().createdAt == existing().createdAt;
-      allow delete: if isValidId(fileId) && isOwner();
+      allow delete: if isValidId(fileId) && isAdminOrOwner();
 
       match /chunks/{chunkId} {
         allow get: if isValidId(fileId)
@@ -852,13 +859,13 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/mediaFiles/$(fileId));
         allow create: if isValidId(fileId)
           && isValidId(chunkId)
-          && isOwner()
+          && isAdminOrOwner()
           && isValidMediaChunk(incoming())
           && incoming().uploadedBy == request.auth.uid
           && incoming().createdAt == request.time
           && exists(/databases/$(database)/documents/mediaFiles/$(fileId));
         allow update: if false;
-        allow delete: if isValidId(fileId) && isValidId(chunkId) && isOwner();
+        allow delete: if isValidId(fileId) && isValidId(chunkId) && isAdminOrOwner();
       }
     }
   }

@@ -1,4 +1,4 @@
-export type UserRole = 'owner' | 'manager' | 'staff';
+export type UserRole = 'owner' | 'co_owner' | 'admin' | 'manager' | 'staff';
 export type AppLanguage = 'en' | 'hi' | 'mr';
 export type CarSegment = 'small' | 'medium' | 'large' | 'xlarge';
 export type LegacyOrModernSegment = CarSegment | 'hatchback' | 'sedan' | 'suv' | 'luxury';

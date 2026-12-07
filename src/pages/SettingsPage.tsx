@@ -12,13 +12,13 @@ import {
   setDoc,
   updateDoc,
 } from 'firebase/firestore';
-import { Download, Eye, FileText, Plus, RefreshCw, RotateCcw, Trash2, Upload, UserPlus } from 'lucide-react';
+import { Check, Download, Eye, FileText, Pencil, Plus, RefreshCw, RotateCcw, Trash2, Upload, UserPlus, X } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useCRMData } from '../hooks/useCRMData';
 import { logActivity } from '../lib/activity';
 import { DEFAULT_ADVISORS, DEFAULT_SETTINGS, PDF_AND_CATALOG_SERVICES } from '../lib/defaults';
 import {
-  BOOTSTRAP_OWNER_EMAIL,
+  BOOTSTRAP_ADMIN_EMAIL,
   createStaffAuthAccount,
   db,
   handleFirestoreError,
@@ -31,7 +31,8 @@ import {
   triggerBlobDownload,
   uploadPdfToFirestore,
 } from '../lib/mediaStorage';
-import { formatFullDateTime, SEGMENT_LABELS, todayIso } from '../lib/utils';
+import { ALL_ROLES, formatRoleLabel, ROLE_LABELS } from '../lib/permissions';
+import { cleanPhone10, formatFullDateTime, isValidPhone10, SEGMENT_LABELS, todayIso } from '../lib/utils';
 import type { ActivityLog, MediaItem, TrashItem, UserProfile, UserRole } from '../types/crm';
 
 export const SettingsPage: React.FC = () => {
@@ -75,6 +76,14 @@ export const SettingsPage: React.FC = () => {
   const [newPass, setNewPass] = useState('');
   const [newRole, setNewRole] = useState<UserRole>('staff');
   const [teamMsg, setTeamMsg] = useState('');
+
+  // Inline edit / delete state for team & invites
+  const [editingUserUid, setEditingUserUid] = useState<string | null>(null);
+  const [editingUserName, setEditingUserName] = useState('');
+  const [confirmDeleteUid, setConfirmDeleteUid] = useState<string | null>(null);
+  const [editingInviteId, setEditingInviteId] = useState<string | null>(null);
+  const [editingInviteName, setEditingInviteName] = useState('');
+  const [editingInviteRole, setEditingInviteRole] = useState<UserRole>('staff');
 
   // Trash & Activity
   const [trashItems, setTrashItems] = useState<TrashItem[]>([]);
@@ -392,28 +401,111 @@ export const SettingsPage: React.FC = () => {
     }
   };
 
-  const isProtectedOwner = (u: UserProfile) =>
-    u.email.toLowerCase() === BOOTSTRAP_OWNER_EMAIL.toLowerCase() || u.uid === profile?.uid;
+  const isBootstrapAdminUser = (u: UserProfile) =>
+    u.email.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
+
+  const isProtectedUser = (u: UserProfile) =>
+    isBootstrapAdminUser(u) || u.uid === profile?.uid;
 
   const toggleUserActive = async (u: UserProfile) => {
-    if (isProtectedOwner(u) && u.active) {
-      flash('Primary owner / current account cannot be deactivated.');
+    if (isProtectedUser(u) && u.active) {
+      flash('Primary admin / current account cannot be deactivated.');
       return;
     }
     const next = !u.active;
     await updateDoc(doc(db, 'users', u.uid), { active: next });
-    await updateDoc(doc(db, 'team', u.uid), { active: next });
+    await setDoc(doc(db, 'team', u.uid), { name: u.name, role: u.role, active: next });
+    if (profile) {
+      await logActivity({
+        uid: profile.uid,
+        userName: profile.name,
+        action: 'edit_user',
+        entity: 'user',
+        entityId: u.uid,
+        summary: `${next ? 'Activated' : 'Disabled'} ${u.name} (${formatRoleLabel(u.role)})`,
+      });
+    }
     await loadAdminLists();
+    flash(`${u.name} marked ${next ? 'Active' : 'Disabled'}.`);
   };
 
   const changeUserRole = async (u: UserProfile, role: UserRole) => {
-    if (isProtectedOwner(u) && role !== 'owner') {
-      flash('Primary owner / current account must keep the Owner role.');
+    if (isBootstrapAdminUser(u) && role !== 'admin') {
+      flash('Primary admin account must keep the Admin role.');
       return;
     }
     await updateDoc(doc(db, 'users', u.uid), { role });
-    await updateDoc(doc(db, 'team', u.uid), { role });
+    await setDoc(doc(db, 'team', u.uid), { name: u.name, role, active: u.active });
+    if (profile) {
+      await logActivity({
+        uid: profile.uid,
+        userName: profile.name,
+        action: 'edit_user',
+        entity: 'user',
+        entityId: u.uid,
+        summary: `Updated ${u.name} role to ${formatRoleLabel(role)}`,
+      });
+    }
     await loadAdminLists();
+    flash(`Updated ${u.name} to ${formatRoleLabel(role)}.`);
+  };
+
+  const saveEditedUserName = async (u: UserProfile) => {
+    const trimmed = editingUserName.trim().slice(0, 100);
+    if (!trimmed) return;
+    await updateDoc(doc(db, 'users', u.uid), { name: trimmed });
+    await setDoc(doc(db, 'team', u.uid), { name: trimmed, role: u.role, active: u.active });
+    if (profile) {
+      await logActivity({
+        uid: profile.uid,
+        userName: profile.name,
+        action: 'edit_user',
+        entity: 'user',
+        entityId: u.uid,
+        summary: `Renamed team member ${u.name} to ${trimmed}`,
+      });
+    }
+    setEditingUserUid(null);
+    setEditingUserName('');
+    await loadAdminLists();
+    flash('Team member name updated.');
+  };
+
+  const deleteTeamMember = async (u: UserProfile) => {
+    if (isProtectedUser(u)) {
+      flash('Primary admin / current account cannot be deleted.');
+      return;
+    }
+    await deleteDoc(doc(db, 'users', u.uid));
+    await deleteDoc(doc(db, 'team', u.uid)).catch(() => {});
+    if (u.email) {
+      await deleteDoc(doc(db, 'staffInvites', u.email.toLowerCase())).catch(() => {});
+    }
+    if (profile) {
+      await logActivity({
+        uid: profile.uid,
+        userName: profile.name,
+        action: 'delete_user',
+        entity: 'user',
+        entityId: u.uid,
+        summary: `Removed team member ${u.name} (${u.email})`,
+      });
+    }
+    setConfirmDeleteUid(null);
+    await loadAdminLists();
+    flash(`Deleted ${u.name} from team.`);
+  };
+
+  const saveEditedInvite = async (inviteId: string) => {
+    const trimmed = editingInviteName.trim().slice(0, 100);
+    if (!trimmed) return;
+    await updateDoc(doc(db, 'staffInvites', inviteId), {
+      name: trimmed,
+      role: editingInviteRole,
+    });
+    setEditingInviteId(null);
+    await loadAdminLists();
+    flash('Invite updated.');
   };
 
   const restoreTrashItem = async (item: TrashItem) => {
@@ -422,6 +514,19 @@ export const SettingsPage: React.FC = () => {
       deleted: false,
       updatedAt: serverTimestamp(),
     });
+    if (item.entity === 'lead') {
+      const phone10 = cleanPhone10(String(item.data?.phone || ''));
+      if (isValidPhone10(phone10)) {
+        const existingPhone = await getDoc(doc(db, 'phones', phone10)).catch(() => null);
+        if (!existingPhone?.exists()) {
+          await setDoc(doc(db, 'phones', phone10), {
+            leadId: item.originalId,
+            name: String(item.data?.name || 'Lead').slice(0, 120),
+            createdAt: serverTimestamp(),
+          }).catch(() => {});
+        }
+      }
+    }
     await deleteDoc(doc(db, 'trash', item.id));
     await loadAdminLists();
     flash(`Restored ${item.entity}.`);
@@ -431,6 +536,15 @@ export const SettingsPage: React.FC = () => {
     for (const tItem of trashItems) {
       const col = tItem.entity === 'lead' ? 'leads' : tItem.entity === 'quotation' ? 'quotations' : 'customers';
       await deleteDoc(doc(db, col, tItem.originalId)).catch(() => {});
+      if (tItem.entity === 'lead') {
+        const phone10 = cleanPhone10(String(tItem.data?.phone || ''));
+        if (isValidPhone10(phone10)) {
+          const pSnap = await getDoc(doc(db, 'phones', phone10)).catch(() => null);
+          if (pSnap?.exists() && pSnap.data()?.leadId === tItem.originalId) {
+            await deleteDoc(doc(db, 'phones', phone10)).catch(() => {});
+          }
+        }
+      }
       await deleteDoc(doc(db, 'trash', tItem.id));
     }
     await loadAdminLists();
@@ -492,7 +606,7 @@ export const SettingsPage: React.FC = () => {
           <h1 className="font-display text-xl font-bold text-slate-900 dark:text-white">
             Studio Settings &amp; Administration
           </h1>
-          <p className="text-xs text-slate-500">Owner-only configuration, team, bin, audit log &amp; backup</p>
+          <p className="text-xs text-slate-500">Admin &amp; Owner configuration, team, bin, audit log &amp; backup</p>
         </div>
         {savedNotice && (
           <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
@@ -1014,19 +1128,21 @@ export const SettingsPage: React.FC = () => {
           <form onSubmit={handleInviteGoogleStaff} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
             <div className="flex items-center gap-2 text-sm font-semibold">
               <UserPlus className="w-4 h-4 text-red-600" />
-              <span>Invite Staff / Manager by Google Email (Instant)</span>
+              <span>Add / Invite Team Member by Google Email (Instant)</span>
             </div>
             <p className="text-xs text-slate-500">
-              Staff can click &ldquo;Continue with Google&rdquo; on the login screen with zero extra Firebase setup.
+              Team members (Owner, Co-Owner, Admin, Manager, Staff) can click &ldquo;Continue with Google&rdquo; on the login screen.
             </p>
             {inviteMsg && <div className="text-xs font-medium text-emerald-700 dark:text-emerald-300">{inviteMsg}</div>}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <input type="text" required value={inviteName} onChange={(e) => setInviteName(e.target.value)} placeholder="Staff Name" className="min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm" />
-              <input type="email" required value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} placeholder="staff@gmail.com" className="min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm" />
+              <input type="text" required value={inviteName} onChange={(e) => setInviteName(e.target.value)} placeholder="Full Name" className="min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm" />
+              <input type="email" required value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} placeholder="member@gmail.com" className="min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm" />
               <select value={inviteRole} onChange={(e) => setInviteRole(e.target.value as UserRole)} className="min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-sm">
-                <option value="staff">Staff</option>
-                <option value="manager">Manager</option>
-                <option value="owner">Owner</option>
+                {ALL_ROLES.map((r) => (
+                  <option key={r} value={r}>
+                    {ROLE_LABELS[r]}
+                  </option>
+                ))}
               </select>
             </div>
             <button type="submit" className="min-h-[42px] px-4 rounded-lg bg-red-600 text-white text-xs font-semibold">
@@ -1036,16 +1152,70 @@ export const SettingsPage: React.FC = () => {
             {invitesList.length > 0 && (
               <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
                 <div className="text-xs font-semibold text-slate-500">Invited Emails</div>
-                {invitesList.map((inv) => (
-                  <div key={inv.id} className="flex items-center justify-between text-xs py-1">
-                    <span>
-                      <strong>{inv.name}</strong> ({inv.email}) · <span className="capitalize">{inv.role}</span>
-                    </span>
-                    <button type="button" onClick={() => void removeInvite(inv.id)} className="text-red-600 hover:underline font-medium">
-                      Remove
-                    </button>
-                  </div>
-                ))}
+                {invitesList.map((inv) => {
+                  const isEditingInv = editingInviteId === inv.id;
+                  return (
+                    <div key={inv.id} className="flex flex-wrap items-center justify-between gap-2 text-xs py-1">
+                      {isEditingInv ? (
+                        <div className="flex flex-wrap items-center gap-2 flex-1">
+                          <input
+                            type="text"
+                            value={editingInviteName}
+                            onChange={(e) => setEditingInviteName(e.target.value)}
+                            className="min-h-[34px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 text-xs"
+                          />
+                          <select
+                            value={editingInviteRole}
+                            onChange={(e) => setEditingInviteRole(e.target.value as UserRole)}
+                            className="min-h-[34px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 text-xs"
+                          >
+                            {ALL_ROLES.map((r) => (
+                              <option key={r} value={r}>
+                                {ROLE_LABELS[r]}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => void saveEditedInvite(inv.id)}
+                            className="min-h-[34px] px-2.5 rounded-lg bg-emerald-600 text-white font-semibold"
+                          >
+                            Save
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingInviteId(null)}
+                            className="min-h-[34px] px-2 rounded-lg border border-slate-300 dark:border-slate-700"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <>
+                          <span>
+                            <strong>{inv.name}</strong> ({inv.email}) · <span>{formatRoleLabel(inv.role)}</span>
+                          </span>
+                          <div className="flex items-center gap-3">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingInviteId(inv.id);
+                                setEditingInviteName(inv.name);
+                                setEditingInviteRole(inv.role);
+                              }}
+                              className="text-slate-600 dark:text-slate-300 hover:underline font-medium"
+                            >
+                              Edit
+                            </button>
+                            <button type="button" onClick={() => void removeInvite(inv.id)} className="text-red-600 hover:underline font-medium">
+                              Delete
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </form>
@@ -1061,9 +1231,11 @@ export const SettingsPage: React.FC = () => {
               <input type="email" required value={newEmail} onChange={(e) => setNewEmail(e.target.value)} placeholder="Email" className="min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm" />
               <input type="password" required minLength={6} value={newPass} onChange={(e) => setNewPass(e.target.value)} placeholder="Password (6+ chars)" className="min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm" />
               <select value={newRole} onChange={(e) => setNewRole(e.target.value as UserRole)} className="min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-sm">
-                <option value="staff">Staff</option>
-                <option value="manager">Manager</option>
-                <option value="owner">Owner</option>
+                {ALL_ROLES.map((r) => (
+                  <option key={r} value={r}>
+                    {ROLE_LABELS[r]}
+                  </option>
+                ))}
               </select>
             </div>
             <button type="submit" className="min-h-[42px] px-4 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold">
@@ -1072,35 +1244,90 @@ export const SettingsPage: React.FC = () => {
           </form>
 
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800">
+            <div className="px-4 py-3 text-xs font-bold uppercase text-slate-500">
+              Active &amp; Registered Team Members ({usersList.length})
+            </div>
             {usersList.map((u) => {
-              const protectedAccount = isProtectedOwner(u);
+              const isBootstrapAdminAcc = isBootstrapAdminUser(u);
+              const protectedAcc = isProtectedUser(u);
+              const isEditingName = editingUserUid === u.uid;
+              const isConfirmingDelete = confirmDeleteUid === u.uid;
+
               return (
                 <div key={u.uid} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <div className="font-semibold text-sm flex items-center gap-2">
-                      <span>{u.name}</span>
-                      {protectedAccount && (
-                        <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
-                          Primary Owner
-                        </span>
-                      )}
-                    </div>
+                  <div className="min-w-0 flex-1">
+                    {isEditingName ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          type="text"
+                          value={editingUserName}
+                          onChange={(e) => setEditingUserName(e.target.value)}
+                          placeholder="Member name"
+                          className="min-h-[36px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-sm"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void saveEditedUserName(u)}
+                          className="min-h-[36px] px-2.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold inline-flex items-center gap-1"
+                        >
+                          <Check className="w-3.5 h-3.5" /> Save
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingUserUid(null);
+                            setEditingUserName('');
+                          }}
+                          className="min-h-[36px] px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs inline-flex items-center gap-1"
+                        >
+                          <X className="w-3.5 h-3.5" /> Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="font-semibold text-sm flex flex-wrap items-center gap-2">
+                        <span>{u.name}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingUserUid(u.uid);
+                            setEditingUserName(u.name);
+                          }}
+                          title="Edit member name"
+                          className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        {isBootstrapAdminAcc && (
+                          <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+                            Primary Admin
+                          </span>
+                        )}
+                        {!isBootstrapAdminAcc && u.uid === profile?.uid && (
+                          <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+                            You
+                          </span>
+                        )}
+                      </div>
+                    )}
                     <div className="text-xs text-slate-500">{u.email}</div>
                   </div>
-                  <div className="flex items-center gap-2">
+
+                  <div className="flex flex-wrap items-center gap-2">
                     <select
                       value={u.role}
-                      disabled={protectedAccount}
+                      disabled={isBootstrapAdminAcc}
                       onChange={(e) => void changeUserRole(u, e.target.value as UserRole)}
                       className="min-h-[38px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 text-xs disabled:opacity-60"
                     >
-                      <option value="staff">Staff</option>
-                      <option value="manager">Manager</option>
-                      <option value="owner">Owner</option>
+                      {ALL_ROLES.map((r) => (
+                        <option key={r} value={r}>
+                          {ROLE_LABELS[r]}
+                        </option>
+                      ))}
                     </select>
                     <button
                       type="button"
-                      disabled={protectedAccount && u.active}
+                      disabled={protectedAcc && u.active}
                       onClick={() => void toggleUserActive(u)}
                       className={`min-h-[38px] px-3 rounded-lg text-xs font-semibold border disabled:opacity-60 ${
                         u.active
@@ -1110,6 +1337,37 @@ export const SettingsPage: React.FC = () => {
                     >
                       {u.active ? 'Active' : 'Disabled'}
                     </button>
+
+                    {!protectedAcc && (
+                      isConfirmingDelete ? (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => void deleteTeamMember(u)}
+                            className="min-h-[38px] px-2.5 rounded-lg bg-red-600 text-white text-xs font-semibold"
+                          >
+                            Confirm Delete
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteUid(null)}
+                            className="min-h-[38px] px-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteUid(u.uid)}
+                          title="Delete team member"
+                          className="min-h-[38px] px-2.5 rounded-lg border border-red-200 dark:border-red-900 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 text-xs font-semibold inline-flex items-center gap-1"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Delete</span>
+                        </button>
+                      )
+                    )}
                   </div>
                 </div>
               );

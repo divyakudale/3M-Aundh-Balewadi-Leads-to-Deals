@@ -106,7 +106,7 @@ export const OwnerDashboardPage: React.FC<OwnerDashboardPageProps> = ({
   if (!canViewOwnerDashboard(profile?.role)) {
     return (
       <div className="rounded-xl border border-red-200 dark:border-red-900 bg-red-50/50 dark:bg-red-950/20 p-6 text-center text-sm text-red-700 dark:text-red-300">
-        Access restricted: Owner Dashboard is visible only in the Owner&rsquo;s login account.
+        Access restricted: Owner Dashboard is visible only to Owner, Co-Owner, and Admin accounts.
       </div>
     );
   }

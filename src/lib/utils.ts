@@ -259,3 +259,43 @@ export function exportRowsToExcel(
   XLSX.utils.book_append_sheet(wb, ws, sheetName);
   XLSX.writeFile(wb, filename);
 }
+
+export function buildAdvisorOptions(params: {
+  currentUserName?: string;
+  team?: { name?: string; active?: boolean }[];
+  settingsAdvisors?: string[];
+  fallbackAdvisors?: string[];
+  extraNames?: (string | undefined)[];
+}): string[] {
+  const result: string[] = [];
+  const seen = new Set<string>();
+
+  const pushUnique = (raw?: string) => {
+    const trimmed = String(raw || '').trim();
+    if (!trimmed) return;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    result.push(trimmed);
+  };
+
+  pushUnique(params.currentUserName);
+
+  for (const m of params.team || []) {
+    if (m.active && m.name) pushUnique(m.name);
+  }
+
+  const base =
+    params.settingsAdvisors && params.settingsAdvisors.length > 0
+      ? params.settingsAdvisors
+      : params.fallbackAdvisors || [];
+  for (const adv of base) {
+    pushUnique(adv);
+  }
+
+  for (const extra of params.extraNames || []) {
+    pushUnique(extra);
+  }
+
+  return result;
+}

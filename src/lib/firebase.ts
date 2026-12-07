@@ -91,5 +91,6 @@ export async function createStaffAuthAccount(email: string, password: string): P
   }
 }
 
-export const BOOTSTRAP_OWNER_EMAIL = 'divyakudale8@gmail.com';
+export const BOOTSTRAP_ADMIN_EMAIL = 'divyakudale8@gmail.com';
+export const BOOTSTRAP_OWNER_EMAIL = BOOTSTRAP_ADMIN_EMAIL;
 export { firebaseConfig };

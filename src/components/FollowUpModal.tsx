@@ -6,7 +6,7 @@ import { useCRMData } from '../hooks/useCRMData';
 import { logActivity } from '../lib/activity';
 import { DEFAULT_ADVISORS } from '../lib/defaults';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { addDaysIso, generateId, todayIso } from '../lib/utils';
+import { addDaysIso, buildAdvisorOptions, generateId, todayIso } from '../lib/utils';
 import type {
   FollowUpChannel,
   FollowUpStatus,
@@ -40,14 +40,17 @@ export const FollowUpModal: React.FC<FollowUpModalProps> = ({
     return Math.min(10, maxStep + 1);
   }, [editingFollowUp, existingList]);
 
-  const advisorOptions = useMemo(() => {
-    const base = settings.advisors && settings.advisors.length > 0 ? settings.advisors : DEFAULT_ADVISORS;
-    const merged = new Set<string>(base);
-    for (const m of team) {
-      if (m.active && m.name) merged.add(m.name);
-    }
-    return Array.from(merged);
-  }, [settings.advisors, team]);
+  const advisorOptions = useMemo(
+    () =>
+      buildAdvisorOptions({
+        currentUserName: profile?.name,
+        team,
+        settingsAdvisors: settings.advisors,
+        fallbackAdvisors: DEFAULT_ADVISORS,
+        extraNames: [editingFollowUp?.attendedBy, lead.attendedBy],
+      }),
+    [profile?.name, settings.advisors, team, editingFollowUp?.attendedBy, lead.attendedBy]
+  );
 
   const ruleDays = settings.followupRules[lead.stage] ?? 2;
   const defaultNextDate = addDaysIso(ruleDays === 0 ? 1 : ruleDays, todayIso());
@@ -69,8 +72,9 @@ export const FollowUpModal: React.FC<FollowUpModalProps> = ({
     editingFollowUp?.leadTypeAfter || lead.priority
   );
   const [attendedBy, setAttendedBy] = useState<string>(
-    editingFollowUp?.attendedBy || lead.attendedBy || advisorOptions[0] || 'OK'
+    editingFollowUp?.attendedBy || profile?.name?.trim() || lead.attendedBy || advisorOptions[0] || DEFAULT_ADVISORS[0]
   );
+  const [customAttendedBy, setCustomAttendedBy] = useState('');
   const [nextFollowUpDate, setNextFollowUpDate] = useState(
     editingFollowUp?.nextFollowUpDate || defaultNextDate
   );
@@ -90,6 +94,12 @@ export const FollowUpModal: React.FC<FollowUpModalProps> = ({
     const nowIso = new Date().toISOString();
     const prevPriority = lead.priority;
 
+    const finalAttendedBy = (
+      (attendedBy === '__custom__' ? customAttendedBy : attendedBy).trim() ||
+      profile.name ||
+      DEFAULT_ADVISORS[0]
+    ).slice(0, 80);
+
     try {
       const entry: LeadFollowUp = {
         id: editingFollowUp?.id || generateId('fu'),
@@ -104,7 +114,7 @@ export const FollowUpModal: React.FC<FollowUpModalProps> = ({
         nextFollowUpTime: status === 'Done' && scheduleNextPending ? nextFollowUpTime : '',
         leadTypeBefore: editingFollowUp?.leadTypeBefore || prevPriority,
         leadTypeAfter,
-        attendedBy,
+        attendedBy: finalAttendedBy,
         by: profile.uid,
         byName: profile.name,
         at: editingFollowUp?.at || nowIso,
@@ -140,7 +150,7 @@ export const FollowUpModal: React.FC<FollowUpModalProps> = ({
             whatHappened: '',
             leadTypeBefore: leadTypeAfter,
             leadTypeAfter,
-            attendedBy,
+            attendedBy: finalAttendedBy,
             by: profile.uid,
             byName: profile.name,
             at: nowIso,
@@ -168,7 +178,7 @@ export const FollowUpModal: React.FC<FollowUpModalProps> = ({
 
       const summaryNote =
         status === 'Done'
-          ? `Follow-up #${stepNumber} (${channel} · Done by ${attendedBy}): ${whatHappened.trim() || 'Completed'}${
+          ? `Follow-up #${stepNumber} (${channel} · Done by ${finalAttendedBy}): ${whatHappened.trim() || 'Completed'}${
               discountUpdate.trim() ? ` | Discount: ${discountUpdate.trim()}` : ''
             }${leadTypeAfter !== prevPriority ? ` | Lead type: ${prevPriority} → ${leadTypeAfter}` : ''}`
           : `Follow-up #${stepNumber} (${channel}) scheduled for ${scheduledDate}${scheduledTime ? ` ${scheduledTime}` : ''}`;
@@ -180,7 +190,7 @@ export const FollowUpModal: React.FC<FollowUpModalProps> = ({
         followUpTime: nextTimeTarget,
         priority: leadTypeAfter,
         priorityMode: 'manual',
-        attendedBy,
+        attendedBy: finalAttendedBy,
         notes: arrayUnion({
           text: summaryNote,
           at: nowIso,
@@ -346,7 +356,10 @@ export const FollowUpModal: React.FC<FollowUpModalProps> = ({
               <label className="block text-xs font-medium mb-1">Attended By</label>
               <select
                 value={attendedBy}
-                onChange={(e) => setAttendedBy(e.target.value)}
+                onChange={(e) => {
+                  setAttendedBy(e.target.value);
+                  if (e.target.value !== '__custom__') setCustomAttendedBy('');
+                }}
                 className="w-full min-h-[40px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 text-sm"
               >
                 {advisorOptions.map((a) => (
@@ -354,7 +367,19 @@ export const FollowUpModal: React.FC<FollowUpModalProps> = ({
                     {a}
                   </option>
                 ))}
+                <option value="__custom__">+ Add / Enter Another Name...</option>
               </select>
+              {attendedBy === '__custom__' && (
+                <input
+                  type="text"
+                  required
+                  value={customAttendedBy}
+                  onChange={(e) => setCustomAttendedBy(e.target.value)}
+                  placeholder="Enter person's name..."
+                  maxLength={80}
+                  className="mt-1.5 w-full min-h-[38px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs"
+                />
+              )}
             </div>
           </div>
 
